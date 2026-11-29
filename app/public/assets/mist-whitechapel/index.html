@@ -551,17 +551,52 @@ const pubCenter=new Vector3(9.5,0,10);
   for(const[x,z]of[[7.4,6.2],[8.8,7.4],[8.4,13.6]]){const t=new Mesh(new CylinderGeometry(0.45,0.45,0.06,14),M.darkwood);t.position.set(x,0.76,z);g.add(t);
     const l=new Mesh(new CylinderGeometry(0.06,0.12,0.74,6),M.darkwood);l.position.set(x,0.37,z);g.add(l);addObst(x-0.45,x+0.45,z-0.45,z+0.45);
     for(let k=0;k<2;k++){const mug=new Mesh(new CylinderGeometry(0.05,0.045,0.12,8),lam(0x6b5a40));mug.position.set(x+R(-0.25,0.25),0.85,z+R(-0.25,0.25));g.add(mug);}}
-  const fp=Wl(10.2,11.8,0,1.4,15.3,15.7,M.stone,1);const fo=new Mesh(new PlaneGeometry(1.0,0.8),M.black);fo.position.set(11,0.45,15.29);fo.rotation.y=Math.PI;g.add(fo);
+  // fireplace: stone jambs and lintel around a recessed, sooty firebox; brick chimney breast up to the ceiling
+  Wl(9.95,10.45,0,1.0,15.15,15.7,M.stone,1);Wl(11.55,12.05,0,1.0,15.15,15.7,M.stone,1);Wl(9.95,12.05,1.0,1.28,15.15,15.7,M.stone,1);
+  Wl(10.05,11.95,1.36,3.28,15.32,15.7,M.brick[1],1.2);
+  Wl(9.8,12.2,1.28,1.36,15.02,15.7,M.darkwood,1);
+  Wl(9.95,12.05,0,0.05,14.78,15.15,M.stone,1);
+  {const soot=lam(0x120d0a);Wl(10.45,11.55,0,1.0,15.62,15.7,soot,1);Wl(10.45,10.5,0,1.0,15.15,15.62,soot,1);Wl(11.5,11.55,0,1.0,15.15,15.62,soot,1);Wl(10.45,11.55,0.95,1.0,15.15,15.62,soot,1);Wl(10.45,11.55,0,0.06,15.15,15.62,soot,1);
+   const iron=lam(0x16130f);for(let i=0;i<6;i++)Wl(10.6+i*0.16,10.62+i*0.16,0.06,0.3,15.24,15.26,iron,1);Wl(10.58,11.42,0.12,0.14,15.24,15.56,iron,1);Wl(10.58,11.42,0.06,0.3,15.55,15.57,iron,1);
+   for(const x of[10.35,11.65]){const cs=new Mesh(new CylinderGeometry(0.035,0.05,0.16,8),lam(0x8a6a2c));cs.position.set(x,1.44,15.15);g.add(cs);const cd=new Mesh(new CylinderGeometry(0.018,0.018,0.12,8),lam(0xe8dcc0));cd.position.set(x,1.58,15.15);g.add(cd);}
+   for(let i=0;i<3;i++){const bt=new Mesh(new CylinderGeometry(0.035,0.04,0.22,8),lam([0x1f3a24,0x3a2414,0x2a2a30][i]));bt.position.set(10.75+i*0.17,1.47,15.18);g.add(bt);}}
   for(const[x,z]of[[6.3,4.8],[6.3,5.5],[12.6,15.1]]){const br=new Mesh(new CylinderGeometry(0.3,0.3,0.8,10),M.wood);br.position.set(x,0.4,z);g.add(br);addObst(x-0.3,x+0.3,z-0.3,z+0.3);}
   bake(g);
-  addObst(10.9,11.9,5.9,14.1);addObst(10.2,11.8,15.2,15.7);
+  addObst(10.9,11.9,5.9,14.1);addObst(9.9,12.1,14.8,15.7);
   // alley back wall
   const aw=new Group();const awm=new Mesh(boxGeo(0.5,3,3,2),M.brick[2]);awm.position.set(13.75,1.5,17.5);aw.add(awm);bake(aw);
 }
-const fireMesh=new Mesh(new PlaneGeometry(0.7,0.45),M.fire);fireMesh.position.set(11,0.3,15.27);fireMesh.rotation.y=Math.PI;scene.add(fireMesh);
-const fireGlow=new Sprite(new SpriteMaterial({map:glowTex,color:0xff7a30,blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,opacity:0.8}));fireGlow.position.set(11,0.5,15.1);fireGlow.scale.set(2.2,2.2,1);scene.add(fireGlow);
+const FIRE={x:11,y:0.16,z:15.42};
+const logMat=new MeshLambertMaterial({color:0x2a1a10,emissive:0x7a2200,emissiveIntensity:0.6});
+for(const[rx,ry,x,y]of[[0,0.35,0,0],[0,-0.4,0,0.02],[0.25,1.4,0.02,0.07]]){const lg=new Mesh(new CylinderGeometry(0.055,0.06,0.55,8),logMat);lg.rotation.set(rx,ry,Math.PI/2);lg.position.set(FIRE.x+x,FIRE.y+y,FIRE.z);scene.add(lg);}
+const coalTex=(()=>{const[c,g]=makeCanvas(128,64);g.fillStyle='#000';g.fillRect(0,0,128,64);for(let i=0;i<70;i++){const x=MR(8,120),y=MR(8,56),r=MR(3,9),gr=g.createRadialGradient(x,y,0,x,y,r);
+  gr.addColorStop(0,`rgba(255,${(MR(120,200))|0},60,1)`);gr.addColorStop(0.6,'rgba(200,40,0,0.7)');gr.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=gr;g.beginPath();g.arc(x,y,r,0,TAU);g.fill();}return toTex(c);})();
+const coals=new Mesh(new PlaneGeometry(0.75,0.34),new MeshBasicMaterial({map:coalTex,blending:THREE.AdditiveBlending,transparent:true,depthWrite:false}));coals.rotation.x=-Math.PI/2;coals.position.set(FIRE.x,FIRE.y-0.03,FIRE.z);scene.add(coals);
+const flameMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,uniforms:{uTime:{value:0},uSeed:{value:0}},
+  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+  fragmentShader:`uniform float uTime;uniform float uSeed;varying vec2 vUv;
+    float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+    float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+    float fbm(vec2 p){float v=0.0,a=0.5;for(int i=0;i<4;i++){v+=a*n(p);p*=2.03;a*=0.5;}return v;}
+    void main(){vec2 uv=vUv;float t=uTime*1.7;
+      float d=fbm(vec2(uv.x*3.2+uSeed,uv.y*2.2-t))-0.5;float d2=fbm(vec2(uv.x*6.0-uSeed,uv.y*4.0-t*1.6))-0.5;
+      float x=uv.x-0.5+d*0.25*uv.y;float body=1.0-abs(x)*(2.2+uv.y*2.6);
+      float shape=body-uv.y*0.95+d2*0.55*uv.y+0.18;
+      float a=smoothstep(0.0,0.28,shape)*(1.0-smoothstep(0.75,1.0,uv.y));
+      vec3 col=mix(vec3(0.75,0.12,0.0),vec3(1.0,0.55,0.12),smoothstep(0.05,0.5,shape));col=mix(col,vec3(1.0,0.92,0.6),smoothstep(0.45,0.9,shape));
+      gl_FragColor=vec4(col*a*1.4,a);}`});
+const flames=[];for(let i=0;i<3;i++){const m=flameMat.clone();m.uniforms.uSeed.value=i*7.3;const f=new Mesh(new PlaneGeometry(0.7,0.62),m);f.position.set(FIRE.x+(i-1)*0.05,FIRE.y+0.3,FIRE.z);f.rotation.y=i*Math.PI/3;scene.add(f);flames.push(f);}
+const SPARKS=28,sparkPos=new Float32Array(SPARKS*3),sparkV=[];for(let i=0;i<SPARKS;i++){sparkV.push({vy:MR(0.25,0.7),ph:MR(0,TAU)});sparkPos.set([FIRE.x+MR(-0.25,0.25),FIRE.y+MR(0,0.8),FIRE.z+MR(-0.1,0.1)],i*3);}
+const sparkGeo=new BufferGeometry();sparkGeo.setAttribute('position',new BufferAttribute(sparkPos,3));
+const sparks=new THREE.Points(sparkGeo,new THREE.PointsMaterial({color:0xffa040,size:0.025,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));sparks.frustumCulled=false;scene.add(sparks);
+const candleFlames=[10.35,11.65].map(x=>{const sp=new Sprite(new SpriteMaterial({map:glowTex,color:0xffc070,blending:THREE.AdditiveBlending,transparent:true,depthWrite:false}));sp.position.set(x,1.67,15.15);sp.scale.set(0.09,0.14,1);scene.add(sp);return sp;});
+function updateFire(dt){for(const f of flames)f.material.uniforms.uTime.value=t;
+  const P=sparkGeo.attributes.position;for(let i=0;i<SPARKS;i++){const v=sparkV[i];let y=P.getY(i)+v.vy*dt;if(y>FIRE.y+0.85){y=FIRE.y+0.05;P.setX(i,FIRE.x+MR(-0.25,0.25));P.setZ(i,FIRE.z+MR(-0.1,0.1));v.vy=MR(0.25,0.7);}
+    P.setY(i,y);P.setX(i,P.getX(i)+Math.sin(t*3+v.ph)*0.002);}P.needsUpdate=true;
+  for(const c of candleFlames){const k=0.9+0.1*Math.sin(t*13+c.position.x*7);c.scale.set(0.09*k,0.15*k,1);}}
+const fireGlow=new Sprite(new SpriteMaterial({map:glowTex,color:0xff6a20,blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,opacity:0.5}));fireGlow.position.set(11,0.4,15.05);fireGlow.scale.set(1.6,1.3,1);scene.add(fireGlow);
 const pubLight=new PointLight(0xffa860,14,13,2);pubLight.position.set(9.5,3.0,10);scene.add(pubLight);
-const fireLight=new PointLight(0xff7a30,5,7,2);fireLight.position.set(11,0.9,14.9);scene.add(fireLight);
+const fireLight=new PointLight(0xff7a30,5,7,2);fireLight.position.set(11,0.55,14.95);scene.add(fireLight);
 {const s=new Sprite(winGlow);s.position.set(5.2,1.6,10);s.scale.set(3.5,3.5,1);scene.add(s);}
 
 /* St. Mary's church */
@@ -753,7 +788,7 @@ const NPC_DEFS={
   pell:{name:'Weduwe Pell',role:'In de rouw',x:-10.4,z:-46.3,ry:0,sit:true,look:{coat:0x121212,hat:'bonnet',skirt:true,shawl:0x0a0a0a,stool:false,skin:0xd6c0b4}},
 };
 const PATRONS=[[10.35,7.6,Math.PI/2,false,0x2d3a46],[10.35,12.4,Math.PI/2,false,0x4a3a2a],[7.4,5.35,0,true,0x3a2f3e],[6.55,6.6,Math.PI/2,true,0x2f3a2a],
-  [8.8,6.5,0,true,0x50402c],[9.3,13.9,-Math.PI/2,true,0x34302e],[10.3,14.8,0.4,false,0x3d2a22],[4.75,7.0,-Math.PI/2,false,0x2a2e33],[4.6,13.3,-2.4,false,0x3a3226],[3.9,14.1,0.7,false,0x45382c]];
+  [8.8,6.5,0,true,0x50402c],[9.3,13.9,-Math.PI/2,true,0x34302e],[7.0,14.7,0.9,false,0x3d2a22],[4.75,7.0,-Math.PI/2,false,0x2a2e33],[4.6,13.3,-2.4,false,0x3a3226],[3.9,14.1,0.7,false,0x45382c]];
 const PATRON_LINES=['“...en toen zei ik tegen hem, ik zei: Albert, dat is je eigen schoonmoeder!”','“Nog een porter, Maggie!”','“Heb je het gehoord? Hale. Tussen de graven. Net als in de kranten.”',
   '“De dokter? Die betaalt nooit op tijd. Zei Hale altijd.”','“Laat me met rust, ik drink.”','“Die agent Barnes is te goed voor deze wijk. Hij houdt het niet lang vol.”','“Ze zeggen dat hij weer terug is. Je weet wel wie.”','“Hale had overal schuldenaars. De halve straat zal vannacht beter slapen.”'];
 const npcs={};
@@ -1117,7 +1152,8 @@ function frame(time,xrFrame){const dt=Math.min(clock.getDelta(),0.05);t+=dt;
   lantern.intensity=3.0+Math.sin(t*9)*0.15+Math.sin(t*23)*0.08;
   lightT-=dt;if(lightT<=0){lightT=0.25;assignLights();}
   for(let i=0;i<litMats.length;i++)litMats[i].color.setScalar(litBase[i]*(0.88+0.08*Math.sin(t*6+litPhase[i])+0.05*Math.sin(t*13.7+litPhase[i]*2)));
-  const fl=0.75+0.25*Math.sin(t*11)*Math.sin(t*7.3+1);fireLight.intensity=4+fl*3;fireGlow.material.opacity=0.55+fl*0.35;fireMesh.scale.y=0.85+fl*0.3;
+  const fl=0.72+0.14*Math.sin(t*7.1)+0.09*Math.sin(t*13.7+1.3)+0.05*Math.sin(t*23.3+0.4);fireLight.intensity=3.5+fl*3.5;fireGlow.material.opacity=0.3+fl*0.3;
+  logMat.emissiveIntensity=0.45+fl*0.45;coals.material.opacity=0.7+fl*0.3;updateFire(dt);
   pool.forEach((pl,i)=>{if(pl.intensity>0)pl.intensity=LAMP_I*(0.95+0.05*Math.sin(t*5+i*1.7));});
   for(const n of Object.values(npcs)){const dx=player.x-n.x,dz=player.z-n.z,d=Math.hypot(dx,dz);
     if(!n.sit&&d<4&&n.mesh.visible){n.ry=angLerp(n.ry,Math.atan2(dx,dz),Math.min(1,dt*1.2));}else if(!n.sit)n.ry=angLerp(n.ry,NPC_DEFS[n.id]?.ry??n.ry,dt*0.8);
