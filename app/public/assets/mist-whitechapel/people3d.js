@@ -59,9 +59,9 @@ class ClothBuilder {
   // Adds a geometry already positioned in bind space; cands: candidate bone names.
   add(geo, color, cands, fixed) {
     geo.computeVertexNormals(); const g = geo.index ? geo.toNonIndexed() : geo;
-    const P = g.attributes.position, N = g.attributes.normal, c = new Color(color), base = this.pos.length / 3, p = new Vector3();
+    const P = g.attributes.position, N = g.attributes.normal, fn = typeof color === 'function', c = new Color(fn ? 0 : color), base = this.pos.length / 3, p = new Vector3();
     for (let i = 0; i < P.count; i++) {
-      p.fromBufferAttribute(P, i); this.pos.push(p.x, p.y, p.z); this.nor.push(N.getX(i), N.getY(i), N.getZ(i)); this.col.push(c.r, c.g, c.b);
+      p.fromBufferAttribute(P, i); this.pos.push(p.x, p.y, p.z); this.nor.push(N.getX(i), N.getY(i), N.getZ(i)); if (fn && i % 3 === 0) { const q = new Vector3().fromBufferAttribute(P, i).add(new Vector3().fromBufferAttribute(P, i + 1)).add(new Vector3().fromBufferAttribute(P, i + 2)).divideScalar(3); c.set(color(q)); } this.col.push(c.r, c.g, c.b);
       const w = fixed ? [[this.idx[fixed], 1], [0, 0], [0, 0], [0, 0]] : this.weights(p, cands);
       for (const [bi, bw] of w) { this.si.push(bi); this.sw.push(bw); }
     }
@@ -109,6 +109,9 @@ function dress(cb, B, L) {
   const cz = (S1.z + S3.z) / 2 + 0.01, hipY = P.y, waistY = S1.y + 0.04, chestY = S3.y + 0.04, shY = (UAl.y + UAr.y) / 2 + 0.035, neckY = N.y + 0.035;
   const shW = Math.abs(UAl.x - UAr.x) / 2 + 0.05;
   const torsoC = ['pelvis', 'spine_01', 'spine_02', 'spine_03', 'clavicle_l', 'clavicle_r', 'neck_01'];
+  const torsoArmC = [...torsoC, 'upperarm_l', 'upperarm_r'];
+  // refine a ring list: extra rings between existing ones, interpolated
+  const refine = (list, n = 3) => { const out = []; for (let i = 0; i < list.length - 1; i++) for (let k = 0; k < n; k++) { const t = k / n; out.push(list[i].map((v, j) => lerp(v, list[i + 1][j], t))); } out.push(list[list.length - 1]); return out; };
   // legs
   for (const s of ['l', 'r']) {
     const th = B['thigh_' + s], ca = B['calf_' + s], ft = B['foot_' + s], ba = B['ball_' + s];
@@ -123,7 +126,23 @@ function dress(cb, B, L) {
     : [[waistY - 0.1, shW * 0.78, 0.15], [waistY, shW * 0.74, 0.14], [chestY - 0.08, shW * 0.86, 0.155], [chestY, shW * 0.92, 0.16], [shY - 0.04, shW, 0.14], [shY, shW * 0.9, 0.125], [neckY - 0.02, 0.075, 0.07], [neckY, 0.064, 0.06]];
   if (!L.skirt) { const hem = L.short ? hipY - 0.12 : B.calf_l.y + 0.12;
     R.unshift([hem, shW * 0.98, 0.2], [lerp(hem, hipY, 0.5), shW * 0.9, 0.18], [hipY, shW * 0.82, 0.16]); }
-  cb.add(rings(R.map(([y, rx, rz]) => [y, rx, rz, cz])), coat, L.skirt ? torsoC : [...torsoC, 'thigh_l', 'thigh_r']);
+  cb.add(rings(refine(R.map(([y, rx, rz]) => [y, rx, rz, cz]), 2), 32), coat, L.skirt ? torsoArmC : [...torsoArmC, 'thigh_l', 'thigh_r']);
+  // men: shirt front, lapels and cravat as thin strips that follow the coat surface 3 mm above it
+  if (!L.skirt && !L.belt) {
+    const ringAt = y => { for (let i = 0; i < R.length - 1; i++) if (y >= R[i][0] && y <= R[i + 1][0]) { const t = (y - R[i][0]) / (R[i + 1][0] - R[i][0]); return [lerp(R[i][1], R[i + 1][1], t), lerp(R[i][2], R[i + 1][2], t)]; } const l = R[R.length - 1]; return [l[1], l[2]]; };
+    const vTop = neckY - 0.012, vBot = chestY - 0.07, rr = y => (y - vBot) / (vTop - vBot);
+    const strip = (fl, fr, y0, y1, col, off = 0.003, rows = 14, cols = 4) => {
+      const pos = [], idx = [];
+      for (let j = 0; j <= rows; j++) { const y = lerp(y0, y1, j / rows), r = rr(y), [rx, rz] = ringAt(y);
+        for (let k = 0; k <= cols; k++) { const x = lerp(fl(r), fr(r), k / cols); pos.push(x, y, cz + rz * Math.sqrt(Math.max(0, 1 - (x / rx) ** 2)) + off); } }
+      for (let j = 0; j < rows; j++) for (let k = 0; k < cols; k++) { const a = j * (cols + 1) + k, b = a + 1, c = a + cols + 1, d = c + 1; idx.push(a, b, c, b, d, c); }
+      const g = new BufferGeometry(); g.setAttribute('position', new Float32BufferAttribute(pos, 3)); g.setIndex(idx); cb.add(g, col, torsoArmC); };
+    const w = r => 0.012 + 0.062 * r, band = r => 0.026 + 0.016 * r, lapel = new Color(coat).lerp(new Color(0x6a6a70), 0.22).getHex();
+    strip(r => -w(r), r => w(r), vBot, vTop, shade(shirt, 0.9));
+    strip(r => -w(r) - band(r), r => -w(r), vBot, vTop, lapel, 0.004);
+    strip(r => w(r), r => w(r) + band(r), vBot, vTop, lapel, 0.004);
+    strip(() => -0.022, () => 0.022, vTop - 0.075, vTop, L.tie ?? 0x1a1416, 0.006, 4, 2);
+  }
   // skirt
   if (L.skirt) { const sc = L.skirtCol ?? coat;
     cb.add(rings([[0.02, 0.42, 0.4, cz], [0.12, 0.41, 0.39, cz], [0.4, 0.35, 0.33, cz], [0.68, 0.27, 0.25, cz], [hipY, 0.2, 0.18, cz], [waistY - 0.04, shW * 0.64, 0.135, cz]]), sc, ['pelvis', 'spine_01']);
@@ -133,9 +152,6 @@ function dress(cb, B, L) {
   // shirt front, cravat, lapels, buttons (men)
   if (!L.skirt) {
     const fz = cz + 0.155;
-    const fh = neckY - chestY, front = new THREE.PlaneGeometry(0.08, fh); front.translate(0, chestY + fh / 2 - 0.03, fz + 0.004); cb.add(front, shade(shirt, 0.85), torsoC);
-    const tie = new THREE.BoxGeometry(0.045, 0.045, 0.02); tie.translate(0, neckY - 0.055, fz + 0.012); cb.add(tie, L.tie ?? 0x1a1416, torsoC);
-    for (const s of [-1, 1]) { const lp = new THREE.BoxGeometry(0.055, 0.22, 0.01); lp.rotateZ(s * -0.28); lp.translate(s * 0.06, chestY + 0.0, fz + 0.008); cb.add(lp, shade(coat, 1.22), torsoC); }
     for (let i = 0; i < 3; i++) { const b = new THREE.SphereGeometry(0.011, 6, 4); b.translate(L.belt ? 0 : -0.075, waistY - 0.06 + i * 0.09, fz + 0.005); cb.add(b, L.belt ? 0xb8b8b8 : 0x0a0908, torsoC); }
     const collar = new THREE.CylinderGeometry(0.058, 0.062, 0.05, 14, 1, true); collar.translate(N.x, neckY + 0.005, N.z + 0.01); cb.add(collar, L.belt ? coat : shirt, ['neck_01', 'spine_03']);
     if (L.belt) { const belt = rings([[waistY - 0.03, shW * 0.76, 0.145, cz], [waistY + 0.02, shW * 0.76, 0.145, cz]]); cb.add(belt, 0x0a0a0a, torsoC); }
@@ -145,7 +161,7 @@ function dress(cb, B, L) {
   for (const s of ['l', 'r']) {
     const ua = B['upperarm_' + s], la = B['lowerarm_' + s], h = B['hand_' + s];
     const cuffEnd = la.clone().lerp(h, 0.97);
-    cb.add(tube([ua.clone().lerp(B['clavicle_' + s], 0.12), ua, ua.clone().lerp(la, 0.5), la, la.clone().lerp(h, 0.5), cuffEnd], [0.07, 0.072, 0.064, 0.058, 0.052, 0.05]), coat, ['clavicle_' + s, 'upperarm_' + s, 'lowerarm_' + s, 'hand_' + s, 'spine_03']);
+    cb.add(tube([ua.clone().lerp(B['clavicle_' + s], 0.45).add(new Vector3(0, -0.035, 0)), ua, ua.clone().lerp(la, 0.5), la, la.clone().lerp(h, 0.5), cuffEnd], [0.075, 0.074, 0.064, 0.058, 0.052, 0.05]), coat, ['clavicle_' + s, 'upperarm_' + s, 'lowerarm_' + s, 'hand_' + s, 'spine_03']);
     cb.add(tube([la.clone().lerp(h, 0.93), la.clone().lerp(h, 1.02)], [0.046, 0.045]), L.skirt ? shade(coat, 1.2) : shirt, ['lowerarm_' + s, 'hand_' + s]);
   }
 }
