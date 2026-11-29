@@ -289,9 +289,15 @@ function texClock(){const[c,g]=makeCanvas(128,128);g.fillStyle='#d8d0bc';g.begin
   g.fillStyle='#1a1410';for(let i=0;i<12;i++){const a=i/12*TAU;g.fillRect(64+Math.sin(a)*48-2,64-Math.cos(a)*48-2,4,4);}
   const hand=(a,l,w)=>{g.lineWidth=w;g.beginPath();g.moveTo(64,64);g.lineTo(64+Math.sin(a)*l,64-Math.cos(a)*l);g.stroke();};
   hand((2.25/12)*TAU,30,6);hand((15/60)*TAU,44,4);return toTex(c);}
-function signTex(lines,w,h,bg='#14100c',fg='#d6b46a',border='#5a4528'){const[c,g]=makeCanvas(w,h);g.fillStyle=bg;g.fillRect(0,0,w,h);g.strokeStyle=border;g.lineWidth=Math.max(4,h*0.04);g.strokeRect(g.lineWidth,g.lineWidth,w-2*g.lineWidth,h-2*g.lineWidth);
-  g.fillStyle=fg;g.textAlign='center';g.textBaseline='middle';lines.forEach((ln,i)=>{g.font=ln[1];g.fillText(ln[0],w/2,h*(i+1)/(lines.length+1));});return toTex(c);}
-function signMesh(lines,w,h,colors=[],bright=0.75){const pw=512,ph=Math.round(512*h/w);const m=new MeshBasicMaterial({map:signTex(lines,pw,ph,...colors)});m.color.setScalar(bright);return new Mesh(new PlaneGeometry(w,h),m);}
+// Sign text is scaled to fit: line sizes keep their ratio, fill the board's height, and shrink to fit its width.
+function signTex(lines,w,h,bg='#14100c',fg='#d6b46a',border='#5a4528'){const[c,g]=makeCanvas(w,h);g.fillStyle=bg;g.fillRect(0,0,w,h);const bw=Math.max(4,Math.min(w,h)*0.05);g.strokeStyle=border;g.lineWidth=bw;g.strokeRect(bw,bw,w-2*bw,h-2*bw);
+  g.fillStyle=fg;g.textAlign='center';g.textBaseline='middle';
+  const spec=lines.map(([t,f])=>({t,f,s:+(f.match(/(\d+(?:\.\d+)?)px/)||[0,40])[1]}));const availH=(h-4*bw)*0.92,availW=w-6*bw;
+  const kH=availH/spec.reduce((a,l)=>a+l.s*1.12,0);
+  const sized=spec.map(l=>{let px=l.s*kH;g.font=l.f.replace(/\d+(?:\.\d+)?px/,'100px');const mw=g.measureText(l.t).width/100;if(mw*px>availW)px=availW/mw;return{...l,px};});
+  const total=sized.reduce((a,l)=>a+l.px*1.12,0);let y=h/2-total/2;
+  for(const l of sized){g.font=l.f.replace(/\d+(?:\.\d+)?px/,l.px.toFixed(1)+'px');y+=l.px*0.56;g.fillText(l.t,w/2,y+l.px*0.04);y+=l.px*0.56;}return toTex(c);}
+function signMesh(lines,w,h,colors=[],bright=0.75){const k=Math.min(Math.max(128/Math.min(w,h),512/Math.max(w,h)),2048/Math.max(w,h)),pw=Math.round(w*k),ph=Math.round(h*k);const m=new MeshBasicMaterial({map:signTex(lines,pw,ph,...colors)});m.color.setScalar(bright);return new Mesh(new PlaneGeometry(w,h),m);}
 
 const glowTex=texGlow();
 
@@ -535,7 +541,8 @@ const pubCenter=new Vector3(9.5,0,10);
   // hanging sign
   Wl(4.2,5.5,4.1,4.16,12.47,12.53,M.iron,1);
   const hs=signMesh([['THE','34px "IM Fell English SC", Georgia, serif'],['CROOKED','bold 54px "IM Fell English SC", Georgia, serif'],['RAVEN','bold 54px "IM Fell English SC", Georgia, serif']],0.9,0.9,['#15301f','#d9b45e','#8a6a2c'],0.8);
-  hs.material.side=THREE.DoubleSide;hs.position.set(4.7,3.6,12.5);hs.rotation.y=Math.PI/2;g.add(hs);
+  // two faces back to back, so the hanging sign reads correctly from both directions
+  hs.position.set(4.71,3.6,12.5);hs.rotation.y=Math.PI/2;g.add(hs);const hs2=new Mesh(hs.geometry,hs.material);hs2.position.set(4.69,3.6,12.5);hs2.rotation.y=-Math.PI/2;g.add(hs2);
   // interior
   Wl(11,11.8,0,1.1,6,14,M.wood,1.2);Wl(10.9,11.9,1.1,1.18,5.9,14.1,M.darkwood,1);
   Wl(12.95,13.2,1.3,1.38,6,14,M.darkwood,1);Wl(12.95,13.2,2.0,2.08,6,14,M.darkwood,1);
@@ -778,7 +785,7 @@ function upgradeNPC(n){
     const bl=new Mesh(new BoxGeometry(0.22,0.3,0.03),new MeshLambertMaterial({color:0x555a5e}));bl.position.y=0.12;sh.add(bl);sh.position.set(0.42*sc,0,0.12);sh.rotation.z=0.12;n.mesh.add(sh);}
   if(n.look.basket){const b=new Mesh(new CylinderGeometry(0.17,0.13,0.14,10),new MeshLambertMaterial({color:0x6b4a26}));b.position.set(-0.3,0.07,0.2);n.mesh.add(b);}
 }
-(async()=>{if(/[?&]people=simple/.test(location.search)){document.documentElement.dataset.people='procedural';return;}try{const mod=await import('./people3d.js');const kit=await mod.loadPeopleKit(new URL('models/',import.meta.url).href);
+(async()=>{if(/[?&]people=simple(&|$)/.test(location.search)){document.documentElement.dataset.people='procedural';return;}try{const mod=await import('./people3d.js');const kit=await mod.loadPeopleKit(new URL('models/',import.meta.url).href);
   P3={mod,kit};for(const n of Object.values(npcs)){try{upgradeNPC(n);}catch(e){console.warn('people3d upgrade',n.id,e);}}
   document.documentElement.dataset.people='3d';}
   catch(e){console.warn('people3d unavailable, keeping the procedural people',e);document.documentElement.dataset.people='procedural';}})();
