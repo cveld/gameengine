@@ -81,8 +81,12 @@ scale 0.85 for the Quest 2.
   unchanged. A head that walks physically into a wall pushes the rig back.
 - Controls: left stick walks (2.6 m/s, head-relative), right stick snap-turns
   30 degrees around the head, trigger or A/X interacts and chooses, B/Y opens
-  the notebook or goes back. The left controller carries the lantern (model and
-  point light) and a wrist panel with the objective and clue count.
+  the notebook or goes back. The controls are shown on the hint panel for the
+  first 12 seconds of a session. The lantern (model and point light) and the
+  objective card follow the left hand's position only: the Quest grip space is
+  tilted, so they are children of the rig, the lantern stays upright and the
+  card floats 15 cm above the hand facing the head. `window.__mistVR()` returns
+  the controller state for remote debugging (adb + Chrome DevTools).
 - UI: the DOM stays the source of truth. The visible `#dialog`, `#book` or
   `#end` section is mirrored onto a world-fixed canvas panel placed 1.25 m in
   front of the player when it opens; its buttons are the DOM buttons (clicked
