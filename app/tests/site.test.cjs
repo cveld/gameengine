@@ -33,13 +33,13 @@ test("home lists every game and each tile opens its page", { skip }, async () =>
   const p = await page();
   await p.goto(site.origin + "/");
   const links = await p.$$eval(".tile", tiles => tiles.map(t => t.closest("a").getAttribute("href")));
-  assert.deepEqual(links, ["/engine", "/memory", "/simon", "/maze", "/maze-rooms", "/flappy-muis", "/coop", "/orbit", "/marble-race"]);
+  assert.deepEqual(links, ["/engine", "/memory", "/simon", "/maze", "/maze-rooms", "/flappy-muis", "/coop", "/orbit", "/marble-race", "/mist-whitechapel"]);
   assert.match(await p.textContent(".build-version"), /Commit: [0-9a-f]{7}/);
   for (const [href, check] of [
     ["/memory", "h1:has-text('Geheugenspel')"], ["/simon", "h1:has-text('Simon Says')"], ["/coop", "h1:has-text('Tandem Ruimteschip')"],
     ["/engine", "a.nav-link.active:has-text('Create')"], ["/orbit", "text=Which Orbit do you want to play?"],
     ["/maze", "iframe[src='/assets/maze/index.html']"], ["/maze-rooms", "iframe[src='/assets/maze-rooms/index.html']"],
-    ["/flappy-muis", "iframe[src='/assets/flappy-muis/index.html']"], ["/marble-race", "iframe[src='/assets/marble-race/index.html']"]
+    ["/flappy-muis", "iframe[src='/assets/flappy-muis/index.html']"], ["/marble-race", "iframe[src='/assets/marble-race/index.html']"], ["/mist-whitechapel", "iframe[src='/assets/mist-whitechapel/index.html']"]
   ]) {
     await p.goto(site.origin + "/");
     await p.click(`a[href='${href}']`);
@@ -66,6 +66,10 @@ test("embedded games navigate back through their own links", { skip }, async () 
   await p.goto(site.origin + "/orbit/catch");
   await p.frameLocator("iframe").locator("#back-link").click();
   await p.waitForURL(site.origin + "/orbit");
+  await p.goto(site.origin + "/mist-whitechapel");
+  await p.frameLocator("iframe").locator("#start .home-link").click();
+  await p.waitForURL(site.origin + "/");
+  await p.goto(site.origin + "/orbit");
   await p.click("a[href='/orbit/classic']");
   await p.frameLocator("orbit-classic iframe").locator("#scene").waitFor();
   await p.context().close();

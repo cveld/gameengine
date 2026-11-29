@@ -50,3 +50,17 @@
   height: 100dvh;
   min-height: 0;
 }
+
+/* Mist over Whitechapel is a first-person phone game: it always covers the
+   whole viewport (also the version footer); the game has its own back links. */
+.mist-whitechapel-frame-fit {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  height: 100vh;
+  height: 100dvh;
+  background: #07090b;
+}
+.mist-whitechapel-frame-fit > .mist-whitechapel-frame {
+  height: 100% !important;
+}

@@ -1,0 +1,1050 @@
+<!doctype html>
+<html lang="nl">
+<meta charset="utf-8">
+<!-- Source: Experiments repo, "2026-11 Mist over Whitechapel/index.html" (plus the home links). -->
+<title>Mist over Whitechapel</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#07090b">
+<meta name="theme-color" content="#0b0d10">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IM+Fell+English+SC&family=Spectral:ital,wght@0,400;0,600;1,400&display=swap">
+<style>
+/* Layout: full-bleed WebGL street at night; a thin gaslit HUD in the safe-area corners; story overlays printed on paper */
+:root{
+  --soot:#0b0d10;
+  --soot-2:#151a1f;
+  --fog:#aab3ae;
+  --gas:#e6b25f;
+  --blood:#9c2f27;
+  --paper:#e3d8bd;
+  --ink:#2a2119;
+  --display:'IM Fell English SC','Iowan Old Style',Georgia,serif;
+  --body:'Spectral',Georgia,'Times New Roman',serif;
+  color-scheme:dark;
+}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--soot);color:var(--fog);font-family:var(--body);font-size:15px}
+body{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--gas);outline-offset:2px}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+
+/* HUD */
+.hud-top{position:fixed;top:0;left:0;right:0;display:flex;gap:10px;align-items:flex-start;pointer-events:none;
+  padding:calc(env(safe-area-inset-top,0px) + 10px) max(12px,env(safe-area-inset-right,0px)) 0 max(12px,env(safe-area-inset-left,0px))}
+#objective{flex:1;min-width:0;max-width:30rem;background:rgba(9,11,14,.66);border:1px solid rgba(230,178,95,.22);padding:8px 11px;line-height:1.35;font-size:14px;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+#objective b{display:block;font-family:var(--display);font-weight:400;color:var(--gas);font-size:13px;letter-spacing:.09em}
+.hud-right{display:flex;flex-direction:column;gap:8px;align-items:flex-end;pointer-events:auto}
+#map{width:104px;height:104px;border-radius:50%;border:1px solid rgba(230,178,95,.35);background:rgba(7,9,11,.72);display:block}
+.chip{background:rgba(9,11,14,.75);border:1px solid rgba(230,178,95,.35);padding:6px 10px;font-family:var(--display);font-size:14px;letter-spacing:.05em;color:var(--gas);border-radius:2px}
+.chip span{display:inline-block;min-width:1.4em;margin-left:4px;padding:0 4px;background:var(--gas);color:var(--soot);font-family:var(--body);font-weight:600;font-variant-numeric:tabular-nums;text-align:center}
+.chip.pulse{animation:pulse 1.2s ease-in-out 3}
+@keyframes pulse{50%{box-shadow:0 0 0 6px rgba(230,178,95,.25);background:rgba(60,40,15,.85)}}
+.toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 132px);transform:translateX(-50%);max-width:min(88vw,26rem);background:var(--paper);color:var(--ink);padding:9px 14px;font-size:14.5px;line-height:1.35;box-shadow:0 6px 24px rgba(0,0,0,.6);pointer-events:none;text-align:center}
+.toast.show{animation:toastIn .25s ease-out}
+@keyframes toastIn{from{opacity:0;transform:translate(-50%,-6px)}}
+#act{position:fixed;right:max(18px,env(safe-area-inset-right,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 30px);min-width:120px;max-width:58vw;min-height:64px;padding:10px 18px;
+  background:radial-gradient(circle at 50% 35%,rgba(230,178,95,.95),rgba(170,110,40,.95));color:#1a1108;border:1px solid #f3d29a;border-radius:32px;font-family:var(--display);font-size:17px;letter-spacing:.03em;box-shadow:0 0 28px rgba(230,178,95,.35),0 4px 14px rgba(0,0,0,.6);touch-action:manipulation}
+#act:active{transform:scale(.96)}
+#stick{position:fixed;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;border:1.5px solid rgba(170,179,174,.35);background:rgba(170,179,174,.06);pointer-events:none}
+#knob{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:rgba(230,178,95,.35);border:1px solid rgba(230,178,95,.6)}
+.hint-touch{position:fixed;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);left:max(14px,env(safe-area-inset-left,0px));font-size:12.5px;color:rgba(170,179,174,.6);pointer-events:none;font-style:italic}
+
+/* Dialogue: a sheet of paper sliding up */
+.sheet{position:fixed;left:0;right:0;bottom:0;max-height:66%;overflow:auto;background:var(--paper);color:var(--ink);
+  padding:18px max(18px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 18px) max(18px,env(safe-area-inset-left,0px));
+  box-shadow:0 -10px 40px rgba(0,0,0,.7);border-top:3px double #8a7550;touch-action:pan-y;-webkit-user-select:text;user-select:text}
+.sheet-inner{max-width:38rem;margin:0 auto;display:flex;flex-direction:column;gap:10px}
+.sheet header{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.sheet h2{margin:0;font-family:var(--display);font-weight:400;font-size:24px;letter-spacing:.02em;text-wrap:balance}
+.sheet .role{font-style:italic;color:#6b5a44;font-size:14px}
+#dText{margin:0;font-size:16.5px;line-height:1.5;white-space:pre-line}
+#dChoices{display:flex;flex-direction:column;gap:7px;margin-top:4px}
+.choice{text-align:left;background:transparent;border:1px solid rgba(42,33,25,.45);padding:10px 12px;font-size:15.5px;color:var(--ink);border-radius:2px;touch-action:manipulation}
+.choice::before{content:"› ";color:var(--blood)}
+.choice:active,.choice:hover{background:rgba(42,33,25,.08)}
+
+/* Notebook */
+.book{position:fixed;inset:0;background:rgba(5,6,8,.72);display:flex;justify-content:center;align-items:stretch;
+  padding:calc(env(safe-area-inset-top,0px) + 12px) max(12px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 12px) max(12px,env(safe-area-inset-left,0px))}
+.book-page{width:100%;max-width:34rem;overflow:auto;background:var(--paper);color:var(--ink);padding:20px 20px 24px 34px;position:relative;touch-action:pan-y;
+  background-image:linear-gradient(90deg,transparent 22px,rgba(156,47,39,.35) 22px,rgba(156,47,39,.35) 23px,transparent 23px),repeating-linear-gradient(transparent 0 27px,rgba(60,80,110,.16) 27px 28px);box-shadow:0 10px 40px rgba(0,0,0,.6)}
+.book-page h2{font-family:var(--display);font-weight:400;font-size:28px;margin:0 0 2px}
+.book-page h3{font-family:var(--display);font-weight:400;font-size:18px;letter-spacing:.06em;margin:20px 0 6px;color:var(--blood)}
+.book-page .sub{margin:0;font-style:italic;color:#6b5a44;font-size:14px}
+.clue{margin:0 0 12px}
+.clue b{font-weight:600}
+.clue small{display:block;color:#6b5a44;font-style:italic}
+.clue.missing{color:rgba(42,33,25,.4);font-style:italic}
+.quest{margin:0 0 6px;display:flex;gap:8px}
+.quest i{font-style:normal;font-variant-numeric:tabular-nums;color:#6b5a44;white-space:nowrap}
+.book-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.btn-ink{background:var(--ink);color:var(--paper);border:0;padding:10px 16px;font-family:var(--display);font-size:16px;letter-spacing:.04em;border-radius:2px}
+.btn-line{background:transparent;color:var(--ink);border:1px solid rgba(42,33,25,.5);padding:10px 14px;font-size:14.5px;border-radius:2px}
+
+/* Title and end screens */
+.title-screen{position:fixed;inset:0;overflow:auto;background:radial-gradient(ellipse at 50% 30%,rgba(40,48,52,.55),rgba(5,6,8,.94) 70%);display:flex;justify-content:center;align-items:flex-start;touch-action:pan-y;
+  padding:calc(env(safe-area-inset-top,0px) + 7vh) max(20px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 24px) max(20px,env(safe-area-inset-left,0px))}
+.title-inner{max-width:30rem;display:flex;flex-direction:column;gap:14px}
+.title-screen h1{margin:0;font-family:var(--display);font-weight:400;font-size:clamp(40px,11vw,64px);line-height:.95;color:var(--paper);text-wrap:balance;text-shadow:0 0 30px rgba(230,178,95,.25)}
+.dateline{margin:0;font-family:var(--display);color:var(--gas);letter-spacing:.08em;font-size:14px}
+.title-screen p{margin:0;line-height:1.55;font-size:16px}
+.controls{list-style:none;margin:4px 0 0;padding:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14.5px}
+.controls b{font-family:var(--display);font-weight:400;color:var(--gas);letter-spacing:.04em}
+.title-screen .kbd{font-size:13px;color:rgba(170,179,174,.7);font-style:italic}
+.title-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+.btn-gas{background:var(--gas);color:#1a1108;border:0;padding:13px 26px;font-family:var(--display);font-size:20px;letter-spacing:.05em;border-radius:2px;box-shadow:0 0 30px rgba(230,178,95,.3)}
+.btn-ghost{background:transparent;border:1px solid rgba(170,179,174,.4);padding:12px 18px;font-size:15px;border-radius:2px}
+#loading{font-style:italic;color:rgba(170,179,174,.75)}
+.end-stats{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:4px 0 0;font-size:15px}
+.end-stats dt{font-family:var(--display);color:var(--gas);letter-spacing:.04em}
+.end-stats dd{margin:0;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){.chip.pulse,.toast.show{animation:none}}
+.home-link{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+</style>
+
+<canvas id="c" aria-label="3D-straat in Whitechapel"></canvas>
+
+<div class="hud-top" id="hud" hidden>
+  <div id="objective"><b id="objT">Opdracht</b><span id="objX"></span></div>
+  <div class="hud-right">
+    <canvas id="map" width="208" height="208" aria-label="Kaartje"></canvas>
+    <button id="fsBtn" class="chip" type="button" aria-label="Volledig scherm">⛶ Scherm</button>
+    <button id="bookBtn" class="chip" type="button">Notities<span id="clueCount">0</span></button>
+  </div>
+</div>
+<div id="toast" class="toast" hidden></div>
+<div id="stick" hidden><div id="knob"></div></div>
+<div id="touchHint" class="hint-touch" hidden>Links slepen om te lopen · rechts slepen om te kijken</div>
+<button id="act" type="button" hidden>Praat</button>
+
+<section id="dialog" class="sheet" hidden aria-live="polite">
+  <div class="sheet-inner">
+    <header><h2 id="dName"></h2><span id="dRole" class="role"></span></header>
+    <p id="dText"></p>
+    <div id="dChoices"></div>
+  </div>
+</section>
+
+<section id="book" class="book" hidden>
+  <div class="book-page">
+    <h2>Notitieboek</h2>
+    <p class="sub">De moord op Edmund Hale, pandjesbaas</p>
+    <h3>Aanwijzingen</h3>
+    <div id="bookClues"></div>
+    <h3>Opdrachten</h3>
+    <div id="bookQuests"></div>
+    <div id="suspectsWrap"><h3>Verdachten</h3><div id="bookSuspects"></div></div>
+    <div class="book-actions">
+      <button id="bookClose" class="btn-ink" type="button">Terug de mist in</button>
+      <button id="soundBtn" class="btn-line" type="button">Geluid: aan</button>
+      <button id="resetBtn" class="btn-line" type="button">Nieuw spel</button>
+      <a class="btn-line home-link" href="/">Terug naar start</a>
+    </div>
+  </div>
+</section>
+
+<section id="start" class="title-screen">
+  <div class="title-inner">
+    <p class="dateline">Whitechapel · 17 november 1888 · kwart over twee 's nachts</p>
+    <h1>Mist over Whitechapel</h1>
+    <p>Edmund Hale, pandjesbaas van Fenwick Lane, ligt dood tussen de graven van St. Mary's. Agent Barnes staat er alleen voor, en niemand in deze wijk praat met een uniform. Met jou wel.</p>
+    <p>Loop door de straten, help de mensen die je tegenkomt en noteer wat ze je vertellen. Wijs daarna bij Barnes de moordenaar aan.</p>
+    <ul class="controls">
+      <li><b>Linkerduim</b></li><li>lopen</li>
+      <li><b>Rechterduim</b></li><li>rondkijken</li>
+      <li><b>Gouden knop</b></li><li>praten, oppakken, aansteken</li>
+      <li><b>! en ?</b></li><li>iemand heeft iets voor je of wacht op je</li>
+    </ul>
+    <p class="kbd">Op een computer: WASD of pijltjes, slepen met de muis, E om te praten, N voor je notities.</p>
+    <div class="title-actions">
+      <button id="btnStart" class="btn-gas" type="button" disabled>Begin</button>
+      <button id="btnNew" class="btn-ghost" type="button" hidden>Opnieuw beginnen</button>
+      <a class="btn-ghost home-link" href="/">Terug naar start</a>
+    </div>
+    <p id="loading">De mist trekt op…</p>
+  </div>
+</section>
+
+<section id="end" class="title-screen" hidden>
+  <div class="title-inner">
+    <p class="dateline">Scotland Yard · dossier gesloten</p>
+    <h1>Zaak gesloten</h1>
+    <p>Dr. Silas Whitmore werd bij zonsopgang gearresteerd in zijn spreekkamer aan Fenwick Lane.</p>
+    <p>Jaren geleden sloot hij zijn praktijk in Edinburgh, na een operatie die niemand mocht navertellen. Toen hij in geldnood zijn zilveren chirurgijnsset bij Hale verpandde, vond Hale de oude krantenknipsels en eiste £50 voor zijn zwijgen.</p>
+    <p>Whitmore dronk zich moed in in The Crooked Raven, volgde Hale om kwart voor één het kerkhof op en deed wat hij als chirurg het best kon. Bij het hek verloor hij een manchetknop: de staf van Asklepios.</p>
+    <dl class="end-stats">
+      <dt>Aanwijzingen</dt><dd id="stClues"></dd>
+      <dt>Valse beschuldigingen</dt><dd id="stWrong"></dd>
+      <dt>Speeltijd</dt><dd id="stTime"></dd>
+    </dl>
+    <div class="title-actions">
+      <button id="btnAgain" class="btn-gas" type="button">Nog eens spelen</button>
+      <button id="btnWander" class="btn-ghost" type="button">Blijf rondlopen</button>
+    </div>
+  </div>
+</section>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const {Vector3,Color,Mesh,Group,BoxGeometry,CylinderGeometry,ConeGeometry,SphereGeometry,PlaneGeometry,TorusGeometry,
+  MeshLambertMaterial,MeshBasicMaterial,Sprite,SpriteMaterial,BufferGeometry,BufferAttribute,Float32BufferAttribute,Object3D,PointLight}=THREE;
+
+const $=id=>document.getElementById(id);
+const TAU=Math.PI*2;
+window.addEventListener('error',e=>{const l=$('loading');if(l)l.textContent='Er ging iets mis: '+(e.message||e);});
+
+/* ---------- random ---------- */
+let seed=1888;
+function rand(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}
+const R=(a,b)=>a+(b-a)*rand();
+const pick=a=>a[(rand()*a.length)|0];
+const MR=(a,b)=>a+(b-a)*Math.random();
+const mpick=a=>a[(Math.random()*a.length)|0];
+
+/* ---------- renderer ---------- */
+let renderer;
+try{renderer=new THREE.WebGLRenderer({canvas:$('c'),antialias:devicePixelRatio<2,powerPreference:'high-performance'});}
+catch(e){$('loading').textContent='Je browser kan geen 3D (WebGL) tonen.';throw e;}
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));
+renderer.setSize(innerWidth,innerHeight,false);
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.2;
+const scene=new THREE.Scene();
+const FOG=new Color(0x0b0f13);
+scene.background=FOG;
+scene.fog=new THREE.FogExp2(FOG,0.036);
+const camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,0.08,140);
+camera.rotation.order='YXZ';
+function onResize(){renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/innerHeight;camera.fov=camera.aspect<1?80:70;camera.updateProjectionMatrix();}
+addEventListener('resize',onResize);onResize();
+
+try{await Promise.race([Promise.all([document.fonts.load('44px "IM Fell English SC"'),document.fonts.load('italic 28px Spectral')]),new Promise(r=>setTimeout(r,2500))]);}catch(e){}
+
+/* ---------- canvas textures ---------- */
+function makeCanvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return[c,c.getContext('2d')];}
+const ANISO=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+function toTex(c,repeat=false){const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;if(repeat){t.wrapS=t.wrapT=THREE.RepeatWrapping;}t.anisotropy=ANISO;return t;}
+const hsl=(h,s,l)=>`hsl(${h},${s}%,${l}%)`;
+
+function texCobbles(){const[c,g]=makeCanvas(256,256);g.fillStyle='#121110';g.fillRect(0,0,256,256);
+  const rows=10,rh=256/rows;
+  for(let r=0;r<rows;r++){const off=(r%2)*rh*0.6;for(let x=-rh;x<256+rh;x+=rh*1.15){const cx=x+off+MR(-2,2),cy=r*rh+rh/2+MR(-1.5,1.5);
+    g.fillStyle=hsl(MR(20,40),MR(6,14),MR(16,29));g.beginPath();g.ellipse(cx,cy,rh*0.54,rh*0.42,MR(-.2,.2),0,TAU);g.fill();
+    g.fillStyle='rgba(255,240,220,0.07)';g.beginPath();g.ellipse(cx-2,cy-3,rh*0.28,rh*0.14,0,0,TAU);g.fill();}}
+  return toTex(c,true);}
+function texBrick(h,s,l){const[c,g]=makeCanvas(256,256);g.fillStyle=hsl(h,s*0.35,l*0.5);g.fillRect(0,0,256,256);
+  const bh=16,bw=256/6;
+  for(let r=0;r<16;r++){const off=(r%2)?bw/2:0;for(let i=-1;i<7;i++){const x=i*bw+off;g.fillStyle=hsl(h+MR(-6,6),Math.max(0,s+MR(-8,8)),l+MR(-7,5));g.fillRect(x+1.5,r*bh+1.5,bw-3,bh-3);}}
+  for(let i=0;i<26;i++){g.fillStyle=`rgba(0,0,0,${MR(0.03,0.1)})`;g.fillRect(MR(0,256),0,MR(2,10),256);}
+  return toTex(c,true);}
+function texStone(){const[c,g]=makeCanvas(256,256);g.fillStyle='#1d1c1a';g.fillRect(0,0,256,256);
+  for(let r=0;r<8;r++){const off=(r%2)?32:0;for(let i=-1;i<5;i++){g.fillStyle=hsl(40,MR(3,8),MR(27,38));g.fillRect(i*64+off+2,r*32+2,60,28);}}
+  for(let i=0;i<400;i++){g.fillStyle=`rgba(${MR(0,40)},${MR(20,50)},${MR(0,30)},${MR(0.05,0.15)})`;g.fillRect(MR(0,256),MR(0,256),MR(1,4),MR(1,4));}
+  return toTex(c,true);}
+function texFlags(){const[c,g]=makeCanvas(256,256);g.fillStyle='#181716';g.fillRect(0,0,256,256);
+  for(let y=0;y<4;y++)for(let x=0;x<4;x++){g.fillStyle=hsl(30,MR(3,7),MR(19,28));g.fillRect(x*64+2,y*64+2,60,60);}
+  for(let i=0;i<600;i++){g.fillStyle=`rgba(0,0,0,${MR(0.05,0.2)})`;g.fillRect(MR(0,256),MR(0,256),2,2);}
+  return toTex(c,true);}
+function texGrass(){const[c,g]=makeCanvas(256,256);g.fillStyle='#12170f';g.fillRect(0,0,256,256);
+  for(let i=0;i<5000;i++){g.fillStyle=hsl(MR(60,110),MR(12,30),MR(7,19));g.fillRect(MR(0,256),MR(0,256),1.5,MR(2,5));}
+  for(let i=0;i<14;i++){g.fillStyle=`rgba(40,30,20,${MR(0.2,0.45)})`;g.beginPath();g.ellipse(MR(0,256),MR(0,256),MR(8,26),MR(6,18),0,0,TAU);g.fill();}
+  return toTex(c,true);}
+function texWood(){const[c,g]=makeCanvas(256,256);for(let i=0;i<8;i++){g.fillStyle=hsl(25,MR(28,40),MR(13,21));g.fillRect(i*32,0,32,256);
+  g.strokeStyle='rgba(0,0,0,.25)';for(let k=0;k<6;k++){g.beginPath();const x=i*32+MR(4,28);g.moveTo(x,0);g.bezierCurveTo(x+MR(-4,4),80,x+MR(-4,4),170,x,256);g.stroke();}
+  g.fillStyle='rgba(0,0,0,.5)';g.fillRect(i*32,0,1.5,256);}return toTex(c,true);}
+function texWinLit(){const[c,g]=makeCanvas(64,100);g.fillStyle='#1b130d';g.fillRect(0,0,64,100);
+  const gr=g.createRadialGradient(32,58,4,32,58,52);gr.addColorStop(0,'#ffe0a2');gr.addColorStop(.45,'#e08a3a');gr.addColorStop(1,'#6e3212');g.fillStyle=gr;g.fillRect(5,5,54,90);
+  g.fillStyle='rgba(80,24,18,.85)';g.fillRect(5,5,12,90);g.fillRect(47,5,12,90);g.fillStyle='rgba(80,24,18,.6)';g.fillRect(5,5,54,10);
+  g.fillStyle='#1b130d';g.fillRect(30,5,4,90);g.fillRect(5,46,54,4);return toTex(c);}
+function texWinDark(){const[c,g]=makeCanvas(64,100);g.fillStyle='#1a140f';g.fillRect(0,0,64,100);
+  const gr=g.createLinearGradient(0,5,0,95);gr.addColorStop(0,'#1d2836');gr.addColorStop(1,'#080c12');g.fillStyle=gr;g.fillRect(5,5,54,90);
+  g.fillStyle='rgba(160,180,210,.08)';g.beginPath();g.moveTo(5,40);g.lineTo(40,5);g.lineTo(55,5);g.lineTo(5,62);g.fill();
+  g.fillStyle='#1a140f';g.fillRect(30,5,4,90);g.fillRect(5,46,54,4);return toTex(c);}
+function texGlow(){const[c,g]=makeCanvas(128,128);const gr=g.createRadialGradient(64,64,0,64,64,64);
+  gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(.18,'rgba(255,255,255,.55)');gr.addColorStop(.5,'rgba(255,255,255,.12)');gr.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=gr;g.fillRect(0,0,128,128);return toTex(c);}
+function texPuff(){const[c,g]=makeCanvas(128,128);for(let i=0;i<9;i++){const x=MR(35,93),y=MR(45,83),r=MR(22,40);const gr=g.createRadialGradient(x,y,0,x,y,r);
+  gr.addColorStop(0,'rgba(255,255,255,.35)');gr.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=gr;g.fillRect(0,0,128,128);}return toTex(c);}
+function texStained(round=false){const[c,g]=makeCanvas(128,256);const cols=['#8a1c24','#1f3a8a','#1e6b45','#c08a2a','#4b2a6b','#a3402a'];
+  g.save();g.beginPath();if(round){g.arc(64,128,62,0,TAU);}else{g.moveTo(2,254);g.lineTo(2,90);g.quadraticCurveTo(2,6,64,2);g.quadraticCurveTo(126,6,126,90);g.lineTo(126,254);g.closePath();}
+  g.clip();for(let y=0;y<256;y+=22)for(let x=0;x<128;x+=21){g.fillStyle=mpick(cols);g.fillRect(x,y,21,22);}
+  g.strokeStyle='#120d0a';g.lineWidth=3;for(let y=0;y<256;y+=22){g.beginPath();g.moveTo(0,y);g.lineTo(128,y);g.stroke();}for(let x=0;x<128;x+=21){g.beginPath();g.moveTo(x,0);g.lineTo(x,256);g.stroke();}
+  g.restore();g.strokeStyle='#120d0a';g.lineWidth=6;g.beginPath();if(round){g.arc(64,128,60,0,TAU);}else{g.moveTo(3,254);g.lineTo(3,90);g.quadraticCurveTo(3,7,64,3);g.quadraticCurveTo(125,7,125,90);g.lineTo(125,254);}g.stroke();
+  return toTex(c);}
+function texChalk(){const[c,g]=makeCanvas(256,256);const gr=g.createRadialGradient(118,120,4,118,120,70);gr.addColorStop(0,'rgba(55,6,6,.9)');gr.addColorStop(.6,'rgba(45,5,5,.55)');gr.addColorStop(1,'rgba(40,5,5,0)');
+  g.fillStyle=gr;g.beginPath();g.ellipse(118,120,72,52,.4,0,TAU);g.fill();
+  g.strokeStyle='rgba(235,232,220,.85)';g.lineWidth=4;g.lineCap='round';g.lineJoin='round';
+  g.beginPath();g.arc(128,46,18,0,TAU);g.stroke();
+  g.beginPath();g.moveTo(116,64);g.lineTo(70,48);g.lineTo(66,58);g.lineTo(112,80);g.lineTo(108,150);g.lineTo(78,214);g.lineTo(90,220);g.lineTo(126,160);g.lineTo(150,218);g.lineTo(163,212);g.lineTo(146,148);g.lineTo(144,82);g.lineTo(190,108);g.lineTo(196,98);g.lineTo(140,64);g.stroke();
+  return toTex(c);}
+function texClock(){const[c,g]=makeCanvas(128,128);g.fillStyle='#d8d0bc';g.beginPath();g.arc(64,64,60,0,TAU);g.fill();g.strokeStyle='#1a1410';g.lineWidth=5;g.stroke();
+  g.fillStyle='#1a1410';for(let i=0;i<12;i++){const a=i/12*TAU;g.fillRect(64+Math.sin(a)*48-2,64-Math.cos(a)*48-2,4,4);}
+  const hand=(a,l,w)=>{g.lineWidth=w;g.beginPath();g.moveTo(64,64);g.lineTo(64+Math.sin(a)*l,64-Math.cos(a)*l);g.stroke();};
+  hand((2.25/12)*TAU,30,6);hand((15/60)*TAU,44,4);return toTex(c);}
+function signTex(lines,w,h,bg='#14100c',fg='#d6b46a',border='#5a4528'){const[c,g]=makeCanvas(w,h);g.fillStyle=bg;g.fillRect(0,0,w,h);g.strokeStyle=border;g.lineWidth=Math.max(4,h*0.04);g.strokeRect(g.lineWidth,g.lineWidth,w-2*g.lineWidth,h-2*g.lineWidth);
+  g.fillStyle=fg;g.textAlign='center';g.textBaseline='middle';lines.forEach((ln,i)=>{g.font=ln[1];g.fillText(ln[0],w/2,h*(i+1)/(lines.length+1));});return toTex(c);}
+function signMesh(lines,w,h,colors=[],bright=0.75){const pw=512,ph=Math.round(512*h/w);const m=new MeshBasicMaterial({map:signTex(lines,pw,ph,...colors)});m.color.setScalar(bright);return new Mesh(new PlaneGeometry(w,h),m);}
+
+const glowTex=texGlow();
+
+/* ---------- materials ---------- */
+const lam=(c,extra={})=>new MeshLambertMaterial({color:c,...extra});
+const M={
+  brick:[texBrick(36,24,40),texBrick(10,34,30),texBrick(24,10,21)].map(t=>new MeshLambertMaterial({map:t})),
+  stone:new MeshLambertMaterial({map:texStone()}),
+  stoneDark:lam(0x2a2927),
+  cobble:new MeshLambertMaterial({map:texCobbles()}),
+  flag:new MeshLambertMaterial({map:texFlags()}),
+  grass:new MeshLambertMaterial({map:texGrass()}),
+  wood:new MeshLambertMaterial({map:texWood()}),
+  darkwood:lam(0x2b1b12),
+  iron:lam(0x131313),
+  bark:lam(0x241e19),
+  yew:lam(0x0d1a11),
+  slate:[lam(0x1c2026),lam(0x221f1d),lam(0x191b21)],
+  ground:lam(0x0b0c0d),
+  green:lam(0x15301f),
+  gold:lam(0xb48a32),
+  black:new MeshBasicMaterial({color:0x030303}),
+  winDark:new MeshLambertMaterial({map:texWinDark()}),
+  lampOn:new MeshBasicMaterial({color:new Color(1,0.78,0.45).multiplyScalar(1.7)}),
+  lampOff:lam(0x1c1f22),
+  fire:new MeshBasicMaterial({color:new Color(1,0.45,0.12).multiplyScalar(2)}),
+  stained:new MeshBasicMaterial({map:texStained(false),transparent:true,alphaTest:0.5,side:THREE.DoubleSide}),
+  rose:new MeshBasicMaterial({map:texStained(true),transparent:true,alphaTest:0.5}),
+  clock:new MeshBasicMaterial({map:texClock(),transparent:true,alphaTest:0.5}),
+  chalk:new MeshLambertMaterial({map:texChalk(),transparent:true,depthWrite:false}),
+};
+M.stained.color.setScalar(0.8);M.rose.color.setScalar(0.85);M.clock.color.setScalar(0.55);
+const litTex=texWinLit();
+const litMats=[...Array(6)].map(()=>new MeshBasicMaterial({map:litTex}));
+const litBase=litMats.map(()=>MR(0.85,1.45)),litPhase=litMats.map(()=>MR(0,10));
+const vcMat=new MeshLambertMaterial({vertexColors:true});
+const lampGlow=new SpriteMaterial({map:glowTex,color:0xffb05a,blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,opacity:0.75});
+const winGlow=new SpriteMaterial({map:glowTex,color:0xff9440,blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,opacity:0.28});
+const sparkMat=new SpriteMaterial({map:glowTex,color:0xffe6a8,blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,fog:false});
+const puffMat=new SpriteMaterial({map:texPuff(),color:0x8d989c,transparent:true,depthWrite:false,opacity:0.16});
+const glassGlow=new SpriteMaterial({map:glowTex,color:0x8a5bd0,blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,opacity:0.22});
+
+/* ---------- geometry helpers ---------- */
+function boxGeo(w,h,d,s=1){const g=new BoxGeometry(w,h,d);const uv=g.attributes.uv;const dims=[[d,h],[d,h],[w,d],[w,d],[w,h],[w,h]];
+  for(let f=0;f<6;f++)for(let k=0;k<4;k++){const i=f*4+k;uv.setXY(i,uv.getX(i)*dims[f][0]/s,uv.getY(i)*dims[f][1]/s);}uv.needsUpdate=true;return g;}
+function prismGeo(w,h,d){const x=w/2,z=d/2,v=[];const quad=(a,b,c,e)=>v.push(...a,...b,...c,...a,...c,...e);const tri=(a,b,c)=>v.push(...a,...b,...c);
+  const A=[-x,0,z],B=[x,0,z],C=[x,h,0],D=[-x,h,0],E=[x,0,-z],F=[-x,0,-z];
+  quad(A,B,C,D);quad(E,F,D,C);tri(F,A,D);tri(B,E,C);
+  const g=new BufferGeometry();g.setAttribute('position',new Float32BufferAttribute(v,3));g.setAttribute('uv',new Float32BufferAttribute(new Array(v.length/3*2).fill(0),2));g.computeVertexNormals();return g;}
+function groundPlane(w,d,mat,x,y,z,rep){const geo=new PlaneGeometry(w,d);geo.rotateX(-Math.PI/2);if(rep){const uv=geo.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*w/rep,uv.getY(i)*d/rep);}
+  const m=new Mesh(geo,mat);m.position.set(x,y,z);return m;}
+
+/* static batching: merge baked meshes per material and per 30 m cell */
+const batches=new Map();
+const _p=new Vector3();
+function addStatic(mesh){const src=mesh.geometry;const geo=src.index?src.toNonIndexed():src.clone();geo.applyMatrix4(mesh.matrixWorld);
+  _p.setFromMatrixPosition(mesh.matrixWorld);const key=mesh.material.uuid+'|'+Math.floor(_p.x/30)+'|'+Math.floor(_p.z/30);
+  let b=batches.get(key);if(!b){b={mat:mesh.material,geos:[]};batches.set(key,b);}b.geos.push(geo);}
+function bake(group){scene.add(group);group.updateMatrixWorld(true);const meshes=[],keep=[];
+  group.traverse(o=>{if(o===group)return;if(o.isMesh&&!o.userData.dynamic)meshes.push(o);else if(o.isSprite||o.isLight||(o.isMesh&&o.userData.dynamic))keep.push(o);});
+  meshes.forEach(addStatic);keep.forEach(o=>scene.attach(o));scene.remove(group);}
+function flushStatic(){for(const b of batches.values()){let n=0;for(const g of b.geos)n+=g.attributes.position.count;
+  const pos=new Float32Array(n*3),nor=new Float32Array(n*3),uv=new Float32Array(n*2);let o=0;
+  for(const g of b.geos){const cnt=g.attributes.position.count;pos.set(g.attributes.position.array,o*3);nor.set(g.attributes.normal.array,o*3);if(g.attributes.uv)uv.set(g.attributes.uv.array,o*2);o+=cnt;g.dispose();}
+  const bg=new BufferGeometry();bg.setAttribute('position',new BufferAttribute(pos,3));bg.setAttribute('normal',new BufferAttribute(nor,3));bg.setAttribute('uv',new BufferAttribute(uv,2));bg.computeBoundingSphere();
+  scene.add(new Mesh(bg,b.mat));}batches.clear();}
+
+/* vertex-coloured merged models (people, mice, props): one draw call each */
+const _o=new Object3D();
+function partAdder(P){return(geo,col,x,y,z,rx=0,ry=0,rz=0,sx=1,sy=1,sz=1)=>{_o.position.set(x,y,z);_o.rotation.set(rx,ry,rz);_o.scale.set(sx,sy,sz);_o.updateMatrix();P.push([geo,_o.matrix.clone(),col]);};}
+function mergeParts(P){let n=0;const gs=P.map(([geo,m,col])=>{const g=geo.index?geo.toNonIndexed():geo.clone();g.applyMatrix4(m);n+=g.attributes.position.count;return[g,new Color(col)];});
+  const pos=new Float32Array(n*3),nor=new Float32Array(n*3),ca=new Float32Array(n*3);let o=0;
+  for(const[g,c]of gs){const cnt=g.attributes.position.count;pos.set(g.attributes.position.array,o*3);nor.set(g.attributes.normal.array,o*3);
+    for(let i=0;i<cnt;i++){ca[(o+i)*3]=c.r;ca[(o+i)*3+1]=c.g;ca[(o+i)*3+2]=c.b;}o+=cnt;g.dispose();}
+  const bg=new BufferGeometry();bg.setAttribute('position',new BufferAttribute(pos,3));bg.setAttribute('normal',new BufferAttribute(nor,3));bg.setAttribute('color',new BufferAttribute(ca,3));bg.computeBoundingSphere();return bg;}
+
+/* ---------- collision ---------- */
+const WALK=[
+  [-5.5,5.5,-40.5,51],   // Fenwick Lane
+  [-35,35,-4,4],         // Hanbury Row
+  [-30,30,-74,-40],      // churchyard square
+  [5.8,13.2,4.3,15.7],   // pub interior
+  [4.5,6.6,9,11],        // pub door
+  [4,13.5,16,19],        // alley
+];
+const OBST=[];
+const addObst=(x0,x1,z0,z1)=>OBST.push([x0,x1,z0,z1]);
+function inWalk(x,z,r){for(const w of WALK)if(x>=w[0]+r&&x<=w[1]-r&&z>=w[2]+r&&z<=w[3]-r)return true;return false;}
+function blocked(x,z,r=0.35){if(!inWalk(x,z,r))return true;for(const o of OBST)if(x+r>o[0]&&x-r<o[1]&&z+r>o[2]&&z-r<o[3])return true;return false;}
+
+/* ---------- houses ---------- */
+const winGeo=new PlaneGeometry(1.0,1.55);
+const ROT={'+z':0,'-z':Math.PI,'+x':Math.PI/2,'-x':-Math.PI/2};
+const DIR={'+x':[1,0],'-x':[-1,0],'+z':[0,1],'-z':[0,-1]};
+function makeHouse(o){
+  const g=new Group();const w=o.width,d=o.depth??8,h=o.height??R(7,12);
+  const brick=M.brick[o.pal??((rand()*3)|0)];
+  const add=(geo,mat,x,y,z,ry=0)=>{const m=new Mesh(geo,mat);m.position.set(x,y,z);m.rotation.y=ry;g.add(m);return m;};
+  add(boxGeo(w,h,d,2),brick,0,h/2,0);
+  add(boxGeo(w+0.04,0.7,d+0.04,1),M.stoneDark,0,0.35,0);
+  add(new BoxGeometry(w+0.1,0.22,0.35),M.stone,0,h-0.15,d/2+0.12);
+  const rh=R(1.8,3.0);add(prismGeo(w+0.25,rh,d+0.7),pick(M.slate),0,h,0);
+  const nc=1+((rand()*2)|0);
+  for(let i=0;i<nc;i++){const cx=R(-w/2+0.8,w/2-0.8),cz=R(-d/4,d/4),cy=h+rh*0.4+0.9;
+    add(boxGeo(0.9,2.4,0.7,2),brick,cx,cy,cz);
+    add(new CylinderGeometry(0.1,0.12,0.45,6),M.stoneDark,cx-0.2,cy+1.4,cz);add(new CylinderGeometry(0.1,0.12,0.45,6),M.stoneDark,cx+0.2,cy+1.4,cz);}
+  const floors=Math.max(2,Math.floor((h-0.5)/3)),cols=Math.max(1,Math.floor(w/2.1)),sp=w/cols;
+  const doorCol=o.doorCol??((rand()*cols)|0),fz=d/2;
+  for(let f=0;f<floors;f++)for(let c=0;c<cols;c++){
+    const x=-w/2+sp*(c+0.5),y0=f*3;
+    if(f===0&&c===doorCol&&o.door!==false){
+      if(o.brokenDoor){add(new BoxGeometry(1.0,2.2,0.08),M.darkwood,x-0.32,1.15,fz+0.47,-1.2);add(new PlaneGeometry(1.0,2.2),M.black,x,1.15,fz+0.02);}
+      else add(new BoxGeometry(1.05,2.25,0.1),M.darkwood,x,1.17,fz+0.05);
+      add(new BoxGeometry(1.35,0.12,0.18),M.stone,x,2.36,fz+0.09);
+      add(new BoxGeometry(1.5,0.16,0.55),M.stone,x,0.08,fz+0.27);
+      continue;}
+    const lit=rand()<(o.lit??0.32);
+    add(winGeo,lit?pick(litMats):M.winDark,x,y0+1.75,fz+0.02);
+    add(new BoxGeometry(1.2,0.08,0.2),M.stone,x,y0+0.95,fz+0.1);
+    add(new BoxGeometry(1.2,0.14,0.12),M.stone,x,y0+2.6,fz+0.06);
+    if(lit&&f===0){const s=new Sprite(winGlow);s.position.set(x,y0+1.7,fz+0.55);s.scale.set(2.6,2.6,1);g.add(s);}
+  }
+  if(o.sign){const s=o.sign;const m=signMesh(s.lines,s.w,s.h,s.colors);m.position.set(s.x??0,s.y??3.25,fz+0.06);g.add(m);}
+  if(o.plaque){const s=o.plaque;const m=signMesh(s.lines,s.w,s.h,['#8a6a2c','#1c140a','#5a4420'],0.6);m.position.set(s.x,s.y,fz+0.04);g.add(m);}
+  if(o.pawnBalls!==undefined){const bx=o.pawnBalls;add(new BoxGeometry(0.06,0.06,0.9),M.iron,bx,3.5,fz+0.45);add(new BoxGeometry(0.03,0.35,0.03),M.iron,bx,3.33,fz+0.88);
+    [[-0.17,0],[0.17,0],[0,-0.28]].forEach(([dx,dy])=>add(new SphereGeometry(0.15,12,8),M.gold,bx+dx,3.0+dy,fz+0.88));}
+  g.rotation.y=ROT[o.facing];const[nx,nz]=DIR[o.facing];g.position.set(o.fx-nx*d/2,0,o.fz-nz*d/2);bake(g);
+}
+function lots(a,b,min=5.5,max=8.5){const out=[];let s=a;const dir=Math.sign(b-a);
+  while(Math.abs(b-s)>0.01){let w=R(min,max);if(Math.abs(b-s)-w<min)w=Math.abs(b-s);out.push([s,s+dir*w]);s+=dir*w;}return out;}
+function row(a,b,fixed,facing,axis,opts={}){for(const[p,q]of lots(a,b)){const c=(p+q)/2,w=Math.abs(q-p);
+  const o={width:w,height:R(7.2,12),facing,...opts};if(axis==='z'){o.fx=fixed;o.fz=c;}else{o.fx=c;o.fz=fixed;}makeHouse(o);}}
+
+/* ---------- lamps and lights ---------- */
+const lamps=[];
+function makeLamp(x,z,on=true,dynamic=false){const g=new Group();
+  const m=(geo,mat,y)=>{const o=new Mesh(geo,mat);o.position.y=y;g.add(o);return o;};
+  m(new CylinderGeometry(0.2,0.26,0.45,8),M.iron,0.22);m(new CylinderGeometry(0.06,0.09,3.2,8),M.iron,1.95);m(new CylinderGeometry(0.12,0.08,0.18,8),M.iron,3.6);
+  const glass=m(new BoxGeometry(0.34,0.48,0.34),on?M.lampOn:M.lampOff,3.93);glass.userData.dynamic=dynamic;
+  const cap=m(new ConeGeometry(0.33,0.32,4),M.iron,4.33);cap.rotation.y=Math.PI/4;m(new SphereGeometry(0.05,6,4),M.iron,4.53);m(new BoxGeometry(0.7,0.04,0.04),M.iron,3.35);
+  g.position.set(x,0,z);bake(g);
+  const sp=new Sprite(lampGlow);sp.position.set(x,3.93,z);sp.scale.set(3,3,1);sp.visible=on;scene.add(sp);
+  addObst(x-0.25,x+0.25,z-0.25,z+0.25);
+  const L={pos:new Vector3(x,3.75,z),on,glass,sprite:sp};lamps.push(L);return L;}
+function setLamp(L,on){L.on=on;L.glass.material=on?M.lampOn:M.lampOff;L.sprite.visible=on;}
+const LAMP_I=15;
+const pool=[...Array(6)].map(()=>{const l=new PointLight(0xffb469,0,20,2);scene.add(l);return l;});
+const lantern=new PointLight(0xffc27a,2.4,9,1.6);scene.add(lantern);
+scene.add(new THREE.HemisphereLight(0x34425c,0x0c0907,0.55));
+const moonLight=new THREE.DirectionalLight(0x8fa3c8,0.35);moonLight.position.set(-30,60,20);scene.add(moonLight);
+
+/* ---------- trees, fences ---------- */
+const UP=new Vector3(0,1,0);
+function deadTree(x,z,s=1){const g=new Group();
+  function br(p,dir,len,rad,depth){const m=new Mesh(new CylinderGeometry(rad*0.6,rad,len,6),M.bark);m.quaternion.setFromUnitVectors(UP,dir);m.position.copy(p).addScaledVector(dir,len/2);g.add(m);
+    if(depth>0){const n=depth===2?4:2+((rand()*2)|0);for(let i=0;i<n;i++){const nd=dir.clone().add(new Vector3(R(-1,1),R(-0.1,0.7),R(-1,1)).multiplyScalar(0.85)).normalize();
+      const sp=p.clone().addScaledVector(dir,len*(depth===2?R(0.55,0.95):1));br(sp,nd,len*R(0.45,0.7),rad*0.55,depth-1);}}}
+  br(new Vector3(0,0,0),new Vector3(R(-.08,.08),1,R(-.08,.08)).normalize(),3.6*s,0.28*s,2);
+  g.position.set(x,0,z);bake(g);addObst(x-0.35,x+0.35,z-0.35,z+0.35);}
+function yew(x,z){const g=new Group();const t=new Mesh(new CylinderGeometry(0.15,0.22,1.2,6),M.bark);t.position.y=0.6;g.add(t);
+  const c1=new Mesh(new ConeGeometry(1.5,3.6,8),M.yew);c1.position.y=2.6;g.add(c1);const c2=new Mesh(new ConeGeometry(1.1,2.6,8),M.yew);c2.position.y=4.1;g.add(c2);
+  g.position.set(x,0,z);bake(g);addObst(x-0.9,x+0.9,z-0.9,z+0.9);}
+const postGeo=new CylinderGeometry(0.025,0.025,1.5,5),tipGeo=new ConeGeometry(0.05,0.16,4);
+function fenceLine(x0,z0,x1,z1){const g=new Group();const len=Math.hypot(x1-x0,z1-z0),n=Math.ceil(len/0.45);
+  for(let i=0;i<=n;i++){const t=i/n,x=x0+(x1-x0)*t,z=z0+(z1-z0)*t;const p=new Mesh(postGeo,M.iron);p.position.set(x,0.75,z);g.add(p);const tp=new Mesh(tipGeo,M.iron);tp.position.set(x,1.58,z);g.add(tp);}
+  for(const y of[0.25,1.35]){const r=new Mesh(new BoxGeometry(len,0.04,0.04),M.iron);r.position.set((x0+x1)/2,y,(z0+z1)/2);r.rotation.y=-Math.atan2(z1-z0,x1-x0);g.add(r);}
+  bake(g);addObst(Math.min(x0,x1)-0.1,Math.max(x0,x1)+0.1,Math.min(z0,z1)-0.1,Math.max(z0,z1)+0.1);}
+
+/* ---------- build the world ---------- */
+const world=new Group();
+const W=(m)=>{world.add(m);return m;};
+// ground
+W(groundPlane(400,400,M.ground,0,-0.02,0));
+W(groundPlane(8,92,M.cobble,0,0,6,2.2));
+W(groundPlane(71,5.2,M.cobble,0,0.002,0,2.2));
+W(groundPlane(8,3,M.cobble,9.5,0.003,17.5,2.2));
+W(groundPlane(60,34,M.grass,0,0.001,-57,3));
+W(groundPlane(22,26,M.grass,15,0.006,-57,2.4));
+W(groundPlane(8,4.5,M.flag,0,0.004,-42.2,1.5));
+W(groundPlane(19,2.6,M.flag,-5.5,0.005,-45.4,1.5));
+W(groundPlane(12,2.6,M.flag,4.5,0.006,-42.6,1.5));
+W(groundPlane(3,10,M.flag,9.5,0.008,-48.5,1.5));
+W(groundPlane(7.4,11.4,M.wood,9.5,0.03,10,1.2));
+const sw=(w,d,x,z)=>{const m=new Mesh(boxGeo(w,0.08,d,1.5),M.flag);m.position.set(x,0.04,z);W(m);};
+sw(1.5,49.4,4.75,27.3);sw(1.5,37.4,4.75,-21.3);sw(1.5,49.4,-4.75,27.3);sw(1.5,37.4,-4.75,-21.3);
+sw(30,1.4,20.5,3.3);sw(30,1.4,20.5,-3.3);sw(30,1.4,-20.5,3.3);sw(30,1.4,-20.5,-3.3);
+// plaza walls
+for(const[w,d,x,z]of[[0.6,34,-30.3,-57],[0.6,34,30.3,-57],[61.2,0.6,0,-74.3]]){const m=new Mesh(boxGeo(w,1.2,d,1.5),M.stone);m.position.set(x,0.6,z);W(m);}
+bake(world);
+
+// Fenwick Lane, east side (pub side)
+row(51.5,19,5.5,'-x','z');
+row(-4,-40,5.5,'-x','z');
+// Fenwick Lane, west side
+row(51.5,16,-5.5,'+x','z');
+makeHouse({fx:-5.5,fz:12,facing:'+x',width:8,height:11,pal:0,lit:0.5,doorCol:1,
+  plaque:{lines:[['Dr. S. Whitmore','bold 70px "IM Fell English SC", Georgia, serif'],['Arts · Chirurgijn','52px Spectral, Georgia, serif']],w:0.7,h:0.42,x:0.95,y:1.55}});
+makeHouse({fx:-5.5,fz:6,facing:'+x',width:4,height:9});
+row(-4,-14,-5.5,'+x','z');
+makeHouse({fx:-5.5,fz:-18,facing:'+x',width:8,height:10,pal:2,lit:0,doorCol:1,brokenDoor:true,pawnBalls:-1.15,
+  sign:{lines:[['E. HALE','bold 60px "IM Fell English SC", Georgia, serif'],['Pandjeshuis · Leningen op onderpand','34px Spectral, Georgia, serif']],w:4,h:0.8,y:3.0}});
+row(-22,-40,-5.5,'+x','z');
+// ends of the streets
+makeHouse({fx:0,fz:51.5,facing:'-z',width:11,height:12.5,pal:2});
+makeHouse({fx:35.5,fz:0,facing:'-x',width:8,height:10});
+makeHouse({fx:-35.5,fz:0,facing:'+x',width:8,height:10});
+// Hanbury Row
+row(13.5,35.5,-4,'+z','x');row(-13.5,-35.5,-4,'+z','x');
+row(13.5,35.5,4,'-z','x');row(-13.5,-35.5,4,'-z','x');
+// houses facing the churchyard
+row(13.5,30,-40,'-z','x',{lit:0.2});row(-13.5,-30,-40,'-z','x',{lit:0.2});
+// distant roofs behind the churchyard wall
+for(let x=-40;x<=40;x+=R(9,14)){const m=new Mesh(boxGeo(R(8,12),R(9,16),8,2),M.brick[2]);m.position.set(x,m.geometry.parameters.height/2,-86-R(0,6));const g=new Group();g.add(m);bake(g);}
+
+// street signs
+{const g=new Group();const s1=signMesh([['FENWICK LANE','bold 64px "IM Fell English SC", Georgia, serif'],['E.','40px Spectral, Georgia, serif']],1.6,0.5,['#d9d2c0','#141210','#141210'],0.55);
+  s1.position.set(-5.48,3.1,46);s1.rotation.y=Math.PI/2;g.add(s1);
+  const s2=signMesh([['HANBURY ROW','bold 64px "IM Fell English SC", Georgia, serif'],['E.','40px Spectral, Georgia, serif']],1.6,0.5,['#d9d2c0','#141210','#141210'],0.55);
+  s2.position.set(-8,3.1,-3.98);g.add(s2);bake(g);}
+
+/* the pub: The Crooked Raven */
+const pubCenter=new Vector3(9.5,0,10);
+{const g=new Group();const b=M.brick[1];
+  const Wl=(x0,x1,y0,y1,z0,z1,mat=b,s=2)=>{const m=new Mesh(boxGeo(x1-x0,y1-y0,z1-z0,s),mat);m.position.set((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);g.add(m);return m;};
+  Wl(5.5,5.8,0,3.4,4,9);Wl(5.5,5.8,0,3.4,11,16);Wl(5.5,5.8,2.6,3.4,9,11);
+  Wl(13.2,13.5,0,3.4,4,16);Wl(5.5,13.5,0,3.4,4,4.3);Wl(5.5,13.5,0,3.4,15.7,16);
+  Wl(5.5,13.5,3.4,7.6,4,16);
+  Wl(5.8,13.2,3.28,3.4,4.3,15.7,M.darkwood,1);
+  for(let z=5.5;z<15.7;z+=2.2)Wl(5.8,13.2,3.06,3.28,z-0.12,z+0.12,M.wood,1);
+  const roof=new Mesh(prismGeo(12.6,2.6,8.7),M.slate[1]);roof.rotation.y=Math.PI/2;roof.position.set(9.5,7.6,10);g.add(roof);
+  const ch=new Mesh(boxGeo(0.9,2.6,0.8,2),b);ch.position.set(11.5,9.4,15);g.add(ch);
+  // green painted Victorian pub front
+  for(const z of[4.15,8.9,11.1,15.85]){const p=Wl(5.36,5.5,0,3.0,z-0.17,z+0.17,M.green,1);}
+  Wl(5.32,5.5,2.75,3.35,4,16,M.green,1);
+  const sg=signMesh([['THE CROOKED RAVEN','bold 74px "IM Fell English SC", Georgia, serif']],7,0.5,['#15301f','#d9b45e','#8a6a2c'],0.9);sg.position.set(5.31,3.05,10);sg.rotation.y=-Math.PI/2;g.add(sg);
+  // front windows, outside and inside
+  for(const z of[6.5,13.5]){const wo=new Mesh(new PlaneGeometry(3.6,1.8),litMats[0]);wo.position.set(5.48,1.6,z);wo.rotation.y=-Math.PI/2;g.add(wo);
+    const wi=new Mesh(new PlaneGeometry(3.6,1.8),M.winDark);wi.position.set(5.82,1.6,z);wi.rotation.y=Math.PI/2;g.add(wi);
+    const s=new Sprite(winGlow);s.position.set(4.9,1.6,z);s.scale.set(4.5,3,1);g.add(s);}
+  for(const z of[6,10,14]){const wu=new Mesh(winGeo,pick(litMats));wu.position.set(5.48,5.2,z);wu.rotation.y=-Math.PI/2;g.add(wu);}
+  // hanging sign
+  Wl(4.2,5.5,4.1,4.16,12.47,12.53,M.iron,1);
+  const hs=signMesh([['THE','34px "IM Fell English SC", Georgia, serif'],['CROOKED','bold 54px "IM Fell English SC", Georgia, serif'],['RAVEN','bold 54px "IM Fell English SC", Georgia, serif']],0.9,0.9,['#15301f','#d9b45e','#8a6a2c'],0.8);
+  hs.material.side=THREE.DoubleSide;hs.position.set(4.7,3.6,12.5);hs.rotation.y=Math.PI/2;g.add(hs);
+  // interior
+  Wl(11,11.8,0,1.1,6,14,M.wood,1.2);Wl(10.9,11.9,1.1,1.18,5.9,14.1,M.darkwood,1);
+  Wl(12.95,13.2,1.3,1.38,6,14,M.darkwood,1);Wl(12.95,13.2,2.0,2.08,6,14,M.darkwood,1);
+  const bottleMats=[new MeshBasicMaterial({color:0x7a4a12}),new MeshBasicMaterial({color:0x1f4a22}),new MeshBasicMaterial({color:0x8a8a70})];
+  for(const y of[1.38,2.08])for(let z=6.2;z<13.9;z+=0.28){const bt=new Mesh(new CylinderGeometry(0.05,0.05,0.28,6),pick(bottleMats));bt.position.set(13.05,y+0.14,z);g.add(bt);}
+  for(const[x,z]of[[7.4,6.2],[8.8,7.4],[8.4,13.6]]){const t=new Mesh(new CylinderGeometry(0.45,0.45,0.06,14),M.darkwood);t.position.set(x,0.76,z);g.add(t);
+    const l=new Mesh(new CylinderGeometry(0.06,0.12,0.74,6),M.darkwood);l.position.set(x,0.37,z);g.add(l);addObst(x-0.45,x+0.45,z-0.45,z+0.45);
+    for(let k=0;k<2;k++){const mug=new Mesh(new CylinderGeometry(0.05,0.045,0.12,8),lam(0x6b5a40));mug.position.set(x+R(-0.25,0.25),0.85,z+R(-0.25,0.25));g.add(mug);}}
+  const fp=Wl(10.2,11.8,0,1.4,15.3,15.7,M.stone,1);const fo=new Mesh(new PlaneGeometry(1.0,0.8),M.black);fo.position.set(11,0.45,15.29);fo.rotation.y=Math.PI;g.add(fo);
+  for(const[x,z]of[[6.3,4.8],[6.3,5.5],[12.6,15.1]]){const br=new Mesh(new CylinderGeometry(0.3,0.3,0.8,10),M.wood);br.position.set(x,0.4,z);g.add(br);addObst(x-0.3,x+0.3,z-0.3,z+0.3);}
+  bake(g);
+  addObst(10.9,11.9,5.9,14.1);addObst(10.2,11.8,15.2,15.7);
+  // alley back wall
+  const aw=new Group();const awm=new Mesh(boxGeo(0.5,3,3,2),M.brick[2]);awm.position.set(13.75,1.5,17.5);aw.add(awm);bake(aw);
+}
+const fireMesh=new Mesh(new PlaneGeometry(0.7,0.45),M.fire);fireMesh.position.set(11,0.3,15.27);fireMesh.rotation.y=Math.PI;scene.add(fireMesh);
+const fireGlow=new Sprite(new SpriteMaterial({map:glowTex,color:0xff7a30,blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,opacity:0.8}));fireGlow.position.set(11,0.5,15.1);fireGlow.scale.set(2.2,2.2,1);scene.add(fireGlow);
+const pubLight=new PointLight(0xffa860,14,13,2);pubLight.position.set(9.5,3.0,10);scene.add(pubLight);
+const fireLight=new PointLight(0xff7a30,5,7,2);fireLight.position.set(11,0.9,14.9);scene.add(fireLight);
+{const s=new Sprite(winGlow);s.position.set(5.2,1.6,10);s.scale.set(3.5,3.5,1);scene.add(s);}
+
+/* St. Mary's church */
+{const g=new Group();const st=M.stone;
+  const B=(w,h,d,x,y,z,mat=st,s=3)=>{const m=new Mesh(boxGeo(w,h,d,s),mat);m.position.set(x,y,z);g.add(m);return m;};
+  B(10,9,18,-12,4.5,-62);
+  const nr=new Mesh(prismGeo(18.6,4.6,11),M.slate[0]);nr.rotation.y=Math.PI/2;nr.position.set(-12,9,-62);g.add(nr);
+  B(5,17,5,-12,8.5,-50.5);B(5.6,0.6,5.6,-12,17.2,-50.5);
+  for(const[dx,dz]of[[-2.5,-2.5],[2.5,-2.5],[-2.5,2.5],[2.5,2.5]]){const p=new Mesh(new ConeGeometry(0.35,1.6,4),st);p.position.set(-12+dx,18.3,-50.5+dz);g.add(p);}
+  const sp=new Mesh(new ConeGeometry(2.4,10,8),M.slate[0]);sp.position.set(-12,22.5,-50.5);g.add(sp);
+  B(1.9,3.2,0.2,-12,1.6,-47.95,M.darkwood,1);B(2.5,0.4,0.4,-12,3.4,-47.9,st,1);
+  B(4.2,0.35,1.6,-12,0.17,-47.2,st,1);
+  const rose=new Mesh(new PlaneGeometry(2.0,4.0),M.rose);rose.position.set(-12,9.5,-47.97);g.add(rose);
+  const clk=new Mesh(new PlaneGeometry(1.6,1.6),M.clock);clk.position.set(-12,14.2,-47.96);g.add(clk);
+  for(let z=-68.5;z<=-55;z+=3.4){for(const side of[-1,1]){const wdw=new Mesh(new PlaneGeometry(1.3,3.2),M.stained);wdw.position.set(-12+side*5.02,4.6,z);wdw.rotation.y=side*Math.PI/2;g.add(wdw);
+      B(0.6,7,0.8,-12+side*5.2,3.5,z+1.7,st,2);}
+    const s=new Sprite(glassGlow);s.position.set(-6.4,4.6,z);s.scale.set(3,4,1);g.add(s);}
+  bake(g);
+  addObst(-17.3,-6.7,-71,-53);addObst(-14.5,-9.5,-53,-48);
+}
+/* graveyard */
+fenceLine(4,-70,26,-70);fenceLine(4,-70,4,-44);fenceLine(26,-70,26,-44);fenceLine(4,-44,8,-44);fenceLine(11,-44,26,-44);
+{const g=new Group();for(const x of[8,11]){const p=new Mesh(boxGeo(0.5,1.9,0.5,1),M.stone);p.position.set(x,0.95,-44);g.add(p);const c=new Mesh(new BoxGeometry(0.62,0.14,0.62),M.stone);c.position.set(x,1.97,-44);g.add(c);addObst(x-0.3,x+0.3,-44.3,-43.7);}
+  const gate=new Mesh(new BoxGeometry(1.4,1.3,0.05),M.iron);gate.position.set(11-0.15,0.75,-44.7);gate.rotation.y=1.3;g.add(gate);
+  const shed=new Mesh(boxGeo(3.5,2.4,3.5,2),M.wood);shed.position.set(23.8,1.2,-67.8);g.add(shed);const sr=new Mesh(new BoxGeometry(4,0.15,4),M.darkwood);sr.position.set(23.8,2.5,-67.8);sr.rotation.x=0.12;g.add(sr);
+  addObst(22,25.6,-69.6,-66);
+  const chalk=groundPlane(2.6,2.6,M.chalk,15.5,0.04,-57.5);g.add(chalk);
+  const hat=new Mesh(new CylinderGeometry(0.15,0.15,0.16,12),lam(0x0c0c0c));hat.position.set(16.6,0.12,-56.4);hat.rotation.z=1.4;g.add(hat);
+  bake(g);
+  const excl=[[15.5,-57.5,2.6],[13.4,-55.2,1.3],[21.4,-64.2,1.4],[6,-46.5,1.3],[24.6,-47,1.3],[6.5,-68.6,1.3],[6.4,-64.5,1.4],[24,-56,1.4],[19.5,-48,1.6],[23.8,-67.8,2.6]];
+  const gg=new Group();seed=4242;
+  for(let z=-47;z>=-68.5;z-=2.3)for(let x=6.3;x<=24.8;x+=1.9){
+    if(rand()<0.3)continue;const gx=x+R(-0.3,0.3),gz=z+R(-0.3,0.3);
+    if(gx>7.6&&gx<11.4&&gz>-52)continue;
+    if(excl.some(([ex,ez,r])=>Math.hypot(gx-ex,gz-ez)<r))continue;
+    const kind=rand(),ry=R(-0.15,0.15),tilt=R(-0.12,0.12);const sg=new Group();
+    if(kind<0.55){const sl=new Mesh(boxGeo(0.7,0.9,0.15,1),M.stone);sl.position.y=0.45;sg.add(sl);
+      if(rand()<0.6){const top=new CylinderGeometry(0.35,0.35,0.15,12,1,false,0,Math.PI);top.rotateX(Math.PI/2);top.rotateZ(Math.PI/2);const t=new Mesh(top,M.stone);t.position.y=0.9;sg.add(t);}}
+    else if(kind<0.85){const v=new Mesh(new BoxGeometry(0.14,1.3,0.12),M.stone);v.position.y=0.65;sg.add(v);const h=new Mesh(new BoxGeometry(0.62,0.12,0.12),M.stone);h.position.y=0.95;sg.add(h);}
+    else{const b0=new Mesh(new BoxGeometry(0.5,0.4,0.5),M.stone);b0.position.y=0.2;sg.add(b0);const ob=new Mesh(new ConeGeometry(0.2,1.7,4),M.stone);ob.position.y=1.25;ob.rotation.y=Math.PI/4;sg.add(ob);}
+    sg.position.set(gx,0,gz);sg.rotation.set(tilt,ry,0);gg.add(sg);addObst(gx-0.38,gx+0.38,gz-0.16,gz+0.16);}
+  bake(gg);seed=777;
+}
+deadTree(6.4,-64.5,1.05);deadTree(24,-56);yew(19.5,-48);
+deadTree(-24,-48,1.2);deadTree(-25,-66,1.1);deadTree(-4.6,-50.5,1.15);yew(-3,-68);yew(1.5,-71.5);deadTree(28,-60);
+deadTree(-4.7,41,0.9);deadTree(-27,3.3,0.85);deadTree(27.5,-3.3,0.85);
+
+// street furniture
+{const g=new Group();
+  const pump=new Mesh(new CylinderGeometry(0.14,0.18,1.4,8),M.iron);pump.position.set(-15.5,0.7,3.2);g.add(pump);
+  const sp=new Mesh(new BoxGeometry(0.08,0.08,0.4),M.iron);sp.position.set(-15.5,1.1,2.95);g.add(sp);
+  const hd=new Mesh(new BoxGeometry(0.05,0.05,0.7),M.iron);hd.position.set(-15.5,1.45,3.4);hd.rotation.x=0.5;g.add(hd);
+  const tr=new Mesh(boxGeo(1.2,0.4,0.6,1),M.stone);tr.position.set(-15.5,0.2,2.7);g.add(tr);
+  addObst(-16.2,-14.8,2.3,3.5);
+  for(const[x,z,s,y]of[[23.6,-3.3,0.8,0.4],[24.5,-3.25,0.8,0.4],[24.0,-3.3,0.7,1.15]]){const c=new Mesh(boxGeo(s,s,s,1),M.wood);c.position.set(x,y,z);c.rotation.y=R(-0.3,0.3);g.add(c);}
+  addObst(23.1,25,-3.8,-2.8);
+  const cart=new Mesh(boxGeo(1.6,0.5,1.0,1),M.wood);cart.position.set(-24,0.7,2.9);g.add(cart);
+  for(const dz of[-0.55,0.55]){const wh=new Mesh(new CylinderGeometry(0.45,0.45,0.08,12),M.darkwood);wh.rotation.x=Math.PI/2;wh.position.set(-24.3,0.45,2.9+dz);g.add(wh);}
+  addObst(-25,-23,2.3,3.6);
+  for(const[x,z]of[[-4.95,28.3],[5.0,-30]]){const c=new Mesh(boxGeo(0.6,0.5,0.6,1),M.wood);c.position.set(x,0.25,z);g.add(c);}
+  bake(g);}
+
+// lamp posts
+[46,34,22,10,-10,-22,-34].forEach((z,i)=>makeLamp(i%2?-4.7:4.7,z));
+makeLamp(-30,3.3);makeLamp(-18,-3.3);makeLamp(18,3.3);makeLamp(30,-3.3);
+makeLamp(-4.6,-42.5);makeLamp(-16,-46.2);makeLamp(-8,-46.2);makeLamp(-24,-56);makeLamp(-2,-61);makeLamp(-1,-72);makeLamp(28.5,-44);
+const questLamps=[makeLamp(6,-46.5,false,true),makeLamp(24.6,-47,false,true),makeLamp(6.5,-68.6,false,true)];
+
+// ground fog and moon
+const puffs=[];
+function streetPoint(){const r=rand();if(r<0.45)return[R(-5,5),R(-39,50)];if(r<0.7)return[R(-34,34),R(-3.5,3.5)];return[R(-29,29),R(-73,-41)];}
+for(let i=0;i<34;i++){const s=new Sprite(puffMat);const[x,z]=streetPoint();s.position.set(x,R(0.5,1.3),z);const sc=R(5,9);s.scale.set(sc,sc*0.55,1);scene.add(s);puffs.push({s,x,ph:R(0,TAU),a:R(1.5,4)});}
+const moon=new Sprite(new SpriteMaterial({map:glowTex,color:0xc8d4e8,fog:false,transparent:true,opacity:0.5,depthWrite:false}));moon.scale.set(26,26,1);scene.add(moon);
+const moonDisc=new Sprite(new SpriteMaterial({map:glowTex,color:0xe8eef8,fog:false,transparent:true,opacity:0.85,depthWrite:false}));moonDisc.scale.set(5,5,1);scene.add(moonDisc);
+const MOON_OFF=new Vector3(-35,48,-80);
+
+flushStatic();
+
+/* ---------- people ---------- */
+function personGeo(L,sit){const P=[];const add=partAdder(P);
+  const coat=L.coat,skin=L.skin??0xc59a7c,dark=L.trousers??0x16130f,boot=0x0d0b09,hair=L.hair??0x2a1d14;let hy;
+  if(!sit){
+    if(L.skirt){add(new CylinderGeometry(0.2,0.36,0.95,10),coat,0,0.5,0);}
+    else{add(new BoxGeometry(0.15,0.82,0.17),dark,-0.1,0.41,0);add(new BoxGeometry(0.15,0.82,0.17),dark,0.1,0.41,0);
+      add(new BoxGeometry(0.17,0.08,0.27),boot,-0.1,0.04,0.04);add(new BoxGeometry(0.17,0.08,0.27),boot,0.1,0.04,0.04);
+      add(new CylinderGeometry(0.25,0.31,0.55,10),coat,0,0.95,0);}
+    add(new CylinderGeometry(0.21,0.24,0.62,10),coat,0,1.3,0);
+    add(new SphereGeometry(0.23,10,6,0,TAU,0,Math.PI/2),coat,0,1.6,0,0,0,0,1,0.45,0.9);
+    add(new CylinderGeometry(0.055,0.07,0.62,6),coat,-0.29,1.27,0,0,0,0.12);add(new CylinderGeometry(0.055,0.07,0.62,6),coat,0.29,1.27,0,0,0,-0.12);
+    add(new SphereGeometry(0.055,6,5),skin,-0.33,0.95,0);add(new SphereGeometry(0.055,6,5),skin,0.33,0.95,0);
+    hy=1.78;
+  }else{
+    add(new BoxGeometry(0.15,0.46,0.16),dark,-0.1,0.23,0.44);add(new BoxGeometry(0.15,0.46,0.16),dark,0.1,0.23,0.44);
+    add(new BoxGeometry(0.17,0.08,0.26),boot,-0.1,0.04,0.5);add(new BoxGeometry(0.17,0.08,0.26),boot,0.1,0.04,0.5);
+    add(new BoxGeometry(0.38,0.17,0.52),L.skirt?coat:dark,0,0.52,0.2);
+    if(L.stool!==false)add(new CylinderGeometry(0.2,0.22,0.43,8),0x2b1b12,0,0.215,0.02);
+    add(new CylinderGeometry(0.21,0.26,0.66,10),coat,0,0.9,0);
+    add(new SphereGeometry(0.23,10,6,0,TAU,0,Math.PI/2),coat,0,1.22,0,0,0,0,1,0.45,0.9);
+    add(new CylinderGeometry(0.055,0.07,0.55,6),coat,-0.27,1.0,0.14,-0.8,0,0.08);add(new CylinderGeometry(0.055,0.07,0.55,6),coat,0.27,1.0,0.14,-0.8,0,-0.08);
+    add(new SphereGeometry(0.055,6,5),skin,-0.25,0.83,0.36);add(new SphereGeometry(0.055,6,5),skin,0.25,0.83,0.36);
+    hy=1.4;
+  }
+  add(new CylinderGeometry(0.06,0.07,0.12,6),skin,0,hy-0.15,0);
+  add(new SphereGeometry(0.13,12,9),skin,0,hy,0);
+  add(new BoxGeometry(0.03,0.018,0.01),0x111111,-0.045,hy+0.02,0.125);add(new BoxGeometry(0.03,0.018,0.01),0x111111,0.045,hy+0.02,0.125);
+  const hc=L.hatCol??0x0b0b0c;
+  switch(L.hat){
+    case'top':add(new CylinderGeometry(0.2,0.2,0.02,14),hc,0,hy+0.1,0);add(new CylinderGeometry(0.115,0.12,0.3,14),hc,0,hy+0.26,0);break;
+    case'flatcap':add(new CylinderGeometry(0.145,0.15,0.07,12),L.hatCol??0x2e2a24,0,hy+0.09,0);add(new BoxGeometry(0.2,0.02,0.12),L.hatCol??0x2e2a24,0,hy+0.065,0.14);break;
+    case'helmet':add(new CylinderGeometry(0.125,0.15,0.2,12),0x0e1220,0,hy+0.13,0);add(new SphereGeometry(0.125,12,6,0,TAU,0,Math.PI/2),0x0e1220,0,hy+0.23,0);
+      add(new SphereGeometry(0.025,6,4),0x0e1220,0,hy+0.36,0);add(new BoxGeometry(0.05,0.06,0.01),0xb8b8b8,0,hy+0.15,0.15);break;
+    case'bonnet':add(new SphereGeometry(0.165,12,8,0,TAU,0,Math.PI*0.6),L.hatCol??0x1a1418,0,hy+0.01,-0.02,-0.45);break;
+    case'bun':add(new SphereGeometry(0.137,12,8,0,TAU,0,Math.PI/2),hair,0,hy+0.005,-0.005);add(new SphereGeometry(0.07,8,6),hair,0,hy+0.08,-0.12);break;
+    default:if(L.hair)add(new SphereGeometry(0.135,12,8,0,TAU,0,Math.PI/2),hair,0,hy+0.005,-0.01);
+  }
+  if(L.apron)add(new BoxGeometry(0.34,0.72,0.02),0xcdc4ae,0,0.78,0.26,-0.14);
+  if(L.belt){add(new CylinderGeometry(0.245,0.245,0.06,10),0x0a0a0a,0,1.02,0);for(let i=0;i<4;i++)add(new SphereGeometry(0.018,5,4),0xb8b8b8,0,1.12+i*0.12,0.22);}
+  if(L.bag){add(new BoxGeometry(0.38,0.24,0.14),0x3b2416,0.38,0.78,0.02);add(new TorusGeometry(0.06,0.012,4,8,Math.PI),0x3b2416,0.38,0.9,0.02);}
+  if(L.basket){add(new CylinderGeometry(0.17,0.13,0.14,10),0x6b4a26,-0.36,0.95,0.14);for(let i=0;i<6;i++)add(new SphereGeometry(0.035,5,4),i%2?0x6a3d8f:0x8a5aa8,-0.36+MR(-0.1,0.1),1.04,0.14+MR(-0.1,0.1));}
+  if(L.shovel){add(new CylinderGeometry(0.022,0.022,1.3,6),0x4a3420,0.44,0.72,0.14,0,0,0.1);add(new BoxGeometry(0.22,0.3,0.03),0x555a5e,0.5,0.1,0.14);}
+  if(L.mug)add(new CylinderGeometry(0.045,0.04,0.11,8),0x6b5a40,0.3,sit?0.9:1.0,sit?0.38:0.06);
+  const geo=mergeParts(P);if(L.scale)geo.scale(L.scale,L.scale,L.scale);return{geo,top:(hy+0.3)*(L.scale??1)};}
+
+function labelSprite(name,role){const[c,g]=makeCanvas(512,160);g.fillStyle='rgba(8,10,13,0.72)';g.fillRect(16,18,480,124);g.strokeStyle='rgba(230,178,95,0.45)';g.lineWidth=2;g.strokeRect(17,19,478,122);
+  g.textAlign='center';g.textBaseline='middle';g.fillStyle='#e6b25f';g.font='46px "IM Fell English SC", Georgia, serif';g.fillText(name,256,role?62:80);
+  if(role){g.fillStyle='#b5bdb8';g.font='italic 30px Spectral, Georgia, serif';g.fillText(role,256,110);}
+  const s=new Sprite(new SpriteMaterial({map:toTex(c),transparent:true,depthWrite:false,fog:false}));s.scale.set(1.7,0.53,1);s.visible=false;scene.add(s);return s;}
+function markTex(ch,col){const[c,g]=makeCanvas(128,128);g.fillStyle='rgba(8,10,13,.75)';g.beginPath();g.arc(64,64,50,0,TAU);g.fill();g.strokeStyle=col;g.lineWidth=6;g.stroke();
+  g.fillStyle=col;g.font='bold 76px "IM Fell English SC", Georgia, serif';g.textAlign='center';g.textBaseline='middle';g.fillText(ch,64,70);return toTex(c);}
+const markNew=new SpriteMaterial({map:markTex('!','#e6b25f'),transparent:true,depthWrite:false,fog:false});
+const markReady=new SpriteMaterial({map:markTex('?','#ffe08a'),transparent:true,depthWrite:false,fog:false});
+
+const NPC_DEFS={
+  barnes:{name:'Agent Barnes',role:'Metropolitan Police',x:13.4,z:-55.2,ry:2.6,look:{coat:0x18203a,trousers:0x10141f,hat:'helmet',belt:true}},
+  maggie:{name:'Maggie Doyle',role:'Waardin, The Crooked Raven',x:12.25,z:10,ry:-Math.PI/2,look:{coat:0x5b2420,hat:'bun',hair:0x6b2e18,apron:true,skirt:true,skin:0xd2a88a}},
+  jack:{name:'Ouwe Jack',role:'Vaste klant',x:7.55,z:13.6,ry:Math.PI/2,sit:true,look:{coat:0x3b3226,hat:'flatcap',mug:true,skin:0xc98a72}},
+  lizzie:{name:'Lizzie Ames',role:'Bloemenmeisje',x:-14,z:-2.3,ry:0.2,look:{coat:0x34402c,hat:'bonnet',hatCol:0x2b2420,skirt:true,basket:true,scale:0.9,skin:0xd8b49a}},
+  ned:{name:'Ned Price',role:'Straatjongen',x:21,z:-2.5,ry:0.3,look:{coat:0x46372a,hat:'flatcap',hatCol:0x2a2620,scale:0.8}},
+  tobias:{name:'Tobias Crane',role:'Doodgraver',x:21.4,z:-64.2,ry:0,look:{coat:0x2a2a24,hat:'flatcap',shovel:true,skin:0xb08870}},
+  whitmore:{name:'Dr. Silas Whitmore',role:'Arts',x:-4.85,z:12,ry:Math.PI/2,look:{coat:0x0f0f12,hat:'top',bag:true,scale:1.06,skin:0xd0b0a0}},
+  sal:{name:'Blinde Sal',role:'Bedelaar',x:-4.9,z:29.4,ry:Math.PI/2,sit:true,look:{coat:0x3a3329,hat:'none',hair:0x8a8a84,stool:false}},
+  pell:{name:'Weduwe Pell',role:'In de rouw',x:-10.4,z:-46.3,ry:0,sit:true,look:{coat:0x121212,hat:'bonnet',skirt:true,stool:false}},
+};
+const PATRONS=[[10.35,7.6,Math.PI/2,false,0x2d3a46],[10.35,12.4,Math.PI/2,false,0x4a3a2a],[7.4,5.35,0,true,0x3a2f3e],[6.55,6.6,Math.PI/2,true,0x2f3a2a],
+  [8.8,6.5,0,true,0x50402c],[9.3,13.9,-Math.PI/2,true,0x34302e],[10.3,14.8,0.4,false,0x3d2a22],[4.75,7.0,-Math.PI/2,false,0x2a2e33],[4.6,13.3,-2.4,false,0x3a3226],[3.9,14.1,0.7,false,0x45382c]];
+const PATRON_LINES=['“...en toen zei ik tegen hem, ik zei: Albert, dat is je eigen schoonmoeder!”','“Nog een porter, Maggie!”','“Heb je het gehoord? Hale. Tussen de graven. Net als in de kranten.”',
+  '“De dokter? Die betaalt nooit op tijd. Zei Hale altijd.”','“Laat me met rust, ik drink.”','“Die agent Barnes is te goed voor deze wijk. Hij houdt het niet lang vol.”','“Ze zeggen dat hij weer terug is. Je weet wel wie.”','“Hale had overal schuldenaars. De halve straat zal vannacht beter slapen.”'];
+const npcs={};
+function addNPC(id,def){const{geo,top}=personGeo(def.look,def.sit);const mesh=new Mesh(geo,vcMat);mesh.position.set(def.x,0.04,def.z);mesh.rotation.y=def.ry??0;scene.add(mesh);
+  const n={id,...def,mesh,top,ry:def.ry??0};
+  if(!def.ambient){n.label=labelSprite(def.name,def.role);n.label.position.set(def.x,top+0.45,def.z);
+    n.mark=new Sprite(markNew);n.mark.scale.set(0.55,0.55,1);n.mark.position.set(def.x,top+1.0,def.z);n.mark.visible=false;scene.add(n.mark);}
+  n.obst=[def.x-0.32,def.x+0.32,def.z-0.32,def.z+0.32];OBST.push(n.obst);npcs[id]=n;return n;}
+for(const[id,def]of Object.entries(NPC_DEFS))addNPC(id,def);
+PATRONS.forEach(([x,z,ry,sit,coat],i)=>addNPC('patron'+i,{name:'Kroegganger',role:'',x,z,ry,sit,ambient:true,
+  look:{coat,hat:mpick(['flatcap','none','top','none']),hair:mpick([0x2a1d14,0x5a4030,0x777770]),mug:Math.random()<0.6,skirt:Math.random()<0.25,skin:mpick([0xc59a7c,0xd2a88a,0xb08870])}}));
+
+/* ---------- props: mice, barrel, locket, ledger ---------- */
+function mouseGeo(){const P=[],add=partAdder(P);const c=0x5c544b;
+  add(new SphereGeometry(0.06,8,6),c,0,0.05,0,0,0,0,1,0.85,1.8);add(new ConeGeometry(0.04,0.09,6),c,0,0.05,0.13,Math.PI/2,0,0);
+  add(new SphereGeometry(0.022,5,4),0x8a7a72,-0.028,0.09,0.09);add(new SphereGeometry(0.022,5,4),0x8a7a72,0.028,0.09,0.09);
+  add(new CylinderGeometry(0.006,0.011,0.2,4),0x6b5c55,0,0.04,-0.19,Math.PI/2+0.2,0,0);return mergeParts(P);}
+const mGeo=mouseGeo();
+const mice=[];
+function mouseSpot(){for(let k=0;k<30;k++){const r=Math.random();let x,z;
+  if(r<0.5){x=(Math.random()<.5?-1:1)*MR(4.5,5.3);z=MR(-38,49);}else if(r<0.75){x=MR(-33,33);z=(Math.random()<.5?-1:1)*MR(3.1,3.7);}else{x=MR(-28,28);z=MR(-72,-42);}
+  if(!blocked(x,z,0.12))return[x,z];}return[0,30];}
+for(let i=0;i<15;i++){const m=new Mesh(mGeo,vcMat);const[x,z]=mouseSpot();m.position.set(x,0.08,z);scene.add(m);mice.push({m,x,z,tx:x,tz:z,wait:MR(0,2),alive:true,respawn:0,ph:MR(0,TAU)});}
+
+const barrel=(()=>{const P=[],add=partAdder(P);add(new CylinderGeometry(0.3,0.3,0.75,12),0x5a3b22,0,0.375,0);add(new SphereGeometry(0.31,12,6,0,TAU,Math.PI*0.35,Math.PI*0.3),0x5a3b22,0,0.375,0,0,0,0,1,1.2,1);
+  for(const y of[0.1,0.65])add(new CylinderGeometry(0.315,0.315,0.04,12),0x1a1a1a,0,y,0);add(new CylinderGeometry(0.04,0.04,0.06,6),0x2b1b12,0,0.78,0);
+  const m=new Mesh(mergeParts(P),vcMat);m.position.set(12.4,0,17.6);scene.add(m);return m;})();
+const locket=(()=>{const P=[],add=partAdder(P);add(new TorusGeometry(0.055,0.014,6,14),0xd4a845,0,0.02,0,Math.PI/2,0,0);add(new SphereGeometry(0.045,8,6),0xc89a35,0,0.02,0,0,0,0,1,0.4,1);
+  add(new TorusGeometry(0.1,0.005,4,16),0xc8a050,0.12,0.01,0.05,Math.PI/2,0,0);const m=new Mesh(mergeParts(P),vcMat);m.position.set(-6.3,0.03,-47.7);m.visible=false;scene.add(m);return m;})();
+const ledger=(()=>{const P=[],add=partAdder(P);add(new BoxGeometry(0.32,0.06,0.42),0x5a1a16,0,0.03,0,0,0.4,0);add(new BoxGeometry(0.3,0.04,0.4),0xd8ceb4,0.01,0.065,0,0,0.4,0);
+  for(let i=0;i<5;i++)add(new BoxGeometry(0.2,0.004,0.28),0xd8ceb4,MR(-0.6,0.6),0.01,MR(-0.6,0.6),0,MR(0,3),0);
+  const m=new Mesh(mergeParts(P),vcMat);m.position.set(-5.0,0.08,-18);scene.add(m);return m;})();
+function sparkle(x,y,z){const s=new Sprite(sparkMat);s.position.set(x,y,z);s.scale.setScalar(0.7);s.visible=false;scene.add(s);return s;}
+
+/* ---------- story ---------- */
+const CLUES={
+  wond:{t:'De wond',d:'Eén smalle, precieze snee in de hals. Geen schop of knuppel: een vlijmscherp mes in een vaste hand.',src:'Agent Barnes'},
+  geheimen:{t:'Schulden en geheimen',d:'Hale tikte op zijn kasboek en zei: “Hier staat de hele straat in. Schulden én geheimen.”',src:'Maggie Doyle'},
+  jack:{t:'De dokter in de kroeg',d:'Dr. Whitmore zat tot half één in The Crooked Raven, trillend, en vertrok haastig zonder wisselgeld. Maggie heeft de tap geen moment verlaten.',src:'Ouwe Jack'},
+  lizzie:{t:'Kwart voor één',d:'Een lange heer met een hoge hoed en een leren tas klom over het hek van het kerkhof.',src:'Lizzie Ames'},
+  ned:{t:'De manchetknop',d:'Een zilveren manchetknop met een staf en een slang eromheen, gevonden bij het kerkhofhek. Ned rolde Hales horloge al om negen uur, toen Hale nog leefde.',src:'Ned Price'},
+  tobias:{t:'Het onderpand',d:'Hale had een zilveren chirurgijnsset in onderpand van een heer die niet kon betalen. “Die gaat duur betalen, Crane.”',src:'Tobias Crane'},
+  ledger:{t:'Kasboek van Hale',d:'In rode inkt: “S.W. Zilveren chirurgijnsset. Geen aflossing. Brief gestuurd: £50 vóór zaterdag, of de wijk hoort waarom zijn praktijk in Edinburgh werd gesloten.”',src:'Pandjeshuis'},
+  leugen:{t:'Whitmores verhaal',d:'Dr. Whitmore zegt dat hij de hele avond thuis bij zijn boeken was.',src:'Dr. Silas Whitmore'},
+};
+const CLUE_ORDER=Object.keys(CLUES);
+const SUSPECTS=[
+  {id:'maggie',name:'Maggie Doyle',note:'Waardin van The Crooked Raven. Had ruzie met Hale over een schuld.'},
+  {id:'tobias',name:'Tobias Crane',note:'Doodgraver van St. Mary’s. Sliep in zijn schuur naast het kerkhof.'},
+  {id:'ned',name:'Ned Price',note:'Straatjongen en zakkenroller. Had Hales horloge.'},
+  {id:'whitmore',name:'Dr. Silas Whitmore',note:'Arts aan Fenwick Lane, tegenover de kroeg.'},
+];
+const WRONG={
+  maggie:'“Maggie Doyle?” Barnes snuift. “De halve wijk stond die nacht bij haar aan de tap. Twintig dronken getuigen, en Ouwe Jack voorop. Zij heeft die bar geen minuut verlaten.”\n\nZoek verder.',
+  tobias:'“Crane?” Barnes tikt op zijn boekje. “Een doodgraver met een schop doet geen fijn snijwerk. Dit was een vlijmscherp mes in een geoefende hand.”\n\nZoek verder.',
+  ned:'“De jongen?” Barnes schudt zijn hoofd. “Hij heeft dat horloge gerold, ja. Om negen uur, toen Hale nog leefde en hem door de hele straat naschreeuwde. Een zakkenroller, geen moordenaar.”\n\nZoek verder.',
+};
+
+function freshState(){return{talked:{},clues:[],q:{gin:0,locket:0,mice:0,lamps:0,ledger:0},mice:0,lit:[false,false,false],wrong:[],solved:false,t:0,asked:{}};}
+let S=freshState();
+const START={x:0,z:44,yaw:0,pitch:-0.04};
+const player={...START};
+const C=(t,f)=>({t,f});
+const has=id=>S.clues.includes(id);
+
+const DLG={
+  barnes(){const first=!S.talked.barnes;S.talked.barnes=true;
+    if(S.solved)return{text:'“Whitmore zit vast. Ga naar huis en slaap wat. Deze wijk heeft u wat verschuldigd.”',choices:[C('Goedenacht, agent',null)]};
+    if(first){addClue('wond');return{text:'“Rustig aan, meneer. Dit is geen plek voor nachtwandelaars.” Hij tilt zijn lantaarn op.\n\n“Edmund Hale, de pandjesbaas van Fenwick Lane. Om één uur gevonden tussen de graven. Eén smalle, keurige snee in de hals. Geen schop, geen knuppel. Dit was een vlijmscherp mes in een vaste hand.”',choices:barnesChoices()};}
+    return{text:S.clues.length>=4?'“U kijkt alsof u iets weet. Zeg het maar.”':'“Nog iets gevonden? In deze mist houdt niemand het lang vol.”',choices:barnesChoices()};},
+  maggie(){const first=!S.talked.maggie;S.talked.maggie=true;const q=S.q.gin;
+    if(q===2){S.q.gin=3;addClue('geheimen');return{text:'“Daar is mijn schatje.” Ze klopt op het vaatje alsof het een kind is.\n\n“Goed. Luister. Hale tikte altijd op dat kasboekje van hem en zei: ‘Hier staat de hele straat in, Maggie. Schulden én geheimen.’ Wie dat boekje vindt, weet wie hem dood wilde.”',choices:[C('Bedankt, Maggie',null)]};}
+    if(q===3)return{text:'“Ik stond de hele nacht achter deze tap, schat. Vraag het Ouwe Jack maar, die zit er altijd.”',choices:[C('Proost',null)]};
+    if(q===1)return{text:'“Het vaatje staat in de steeg naast de kroeg. Naar buiten, linksaf, de donkere steeg in. Pas op voor de muizen.”',choices:[C('Ik ga al',null)]};
+    return{text:first?'Een stevige vrouw met opgestroopte mouwen veegt de toog af. “Wat mag het zijn, schat? Gin, porter, of roddels?”':'“Terug voor die roddels?”',
+      choices:[C('Wat weet je over Edmund Hale?',()=>({text:'“Hale. God hebbe zijn ziel, want ik doe het niet. Hij kwam hier zijn schuldenaars opjagen. Gisteren stond hij nog te schreeuwen over mijn rekening, ja.\n\nMaar ik praat niet met een droge keel. Mijn jongen heeft een vaatje gin in de steeg laten staan. Haal het voor me, dan vertel ik je wat Hale altijd rondbazuinde.”',
+        choices:[C('Ik haal het vaatje',()=>{S.q.gin=1;toast('Nieuwe opdracht: haal het vaatje gin uit de steeg naast de kroeg.');return null;}),C('Een andere keer',null)]})),C('Niets, dank je',null)]};},
+  jack(){S.talked.jack=true;
+    if(!has('jack'))return{text:'Een oude man met een neus als een rijpe pruim kijkt op van zijn glas. “Hè? Trakteer je ouwe Jack?”',
+      choices:[C('Was je hier gisteravond?',()=>{addClue('jack');return{text:'“Ik ben hier élke avond, jong. Maggie heeft die tap geen tel verlaten, dat zweer ik op mijn glas.\n\nMaar die dokter, Whitmore, die zat daar in de hoek. Drie brandewijn, handen als espenblad. Om half één smeet hij geld op tafel en ging ervandoor. Zonder zijn wisselgeld! Een dokter die zijn wisselgeld laat liggen. Nooit eerder gezien.”',choices:[C('Dank je, Jack',null)]};}),C('Laat maar',null)]};
+    return{text:mpick(['“Proost, jong.”','“De dokter met zijn wisselgeld... ik zeg niks. Ik zeg alleen wat ik zag.”','“Nog eentje, Maggie! Hij betaalt.”']),choices:[C('Proost',null)]};},
+  lizzie(){const first=!S.talked.lizzie;S.talked.lizzie=true;const q=S.q.locket;
+    if(q===2){S.q.locket=3;addClue('lizzie');return{text:'Ze grijpt het medaillon en drukt het tegen haar borst. “Moeders medaillon... dank u.”\n\nZe kijkt om zich heen en fluistert: “Kwart voor één. Ik hoorde de klok van St. Mary’s. Een lange heer met een hoge hoed en een leren tas klom over het hek van het kerkhof. Hij liep alsof hij precies wist waar hij heen moest.”',choices:[C('Dank je, Lizzie',null)]};}
+    if(q===3)return{text:'“Ik ga vannacht niet meer in de buurt van die kerk. Viooltjes, meneer? Voor u gratis.”',choices:[C('Dank je',null)]};
+    if(q===1)return{text:'“Bij de kerk, bij de grote kale boom naast de trappen. Ik durf er niet meer heen.”',choices:[C('Ik zoek het',null)]};
+    return{text:first?'Een mager meisje met een mand verwelkte viooltjes. Haar handen trillen. “Bloemen, meneer? Een penny per bosje...”':'“Bloemen, meneer?”',
+      choices:[C('Je ziet eruit alsof je een spook hebt gezien',()=>({text:'“Misschien heb ik dat ook.” Ze slikt. “Ik was vannacht bij de kerk. Ik zag iets en ik ben gaan rennen. Toen ben ik mijn medaillon verloren, het enige dat ik nog van moeder heb.\n\nAls u het terugvindt, vertel ik u wat ik zag.”',
+        choices:[C('Ik zoek je medaillon',()=>{S.q.locket=1;applyState();toast('Nieuwe opdracht: zoek Lizzies medaillon bij de kerktrappen.');return null;}),C('Misschien later',null)]})),C('Nee, dank je',null)]};},
+  ned(){const first=!S.talked.ned;S.talked.ned=true;const q=S.q.mice;
+    if(q===1&&S.mice>=5){S.q.mice=3;addClue('ned');return{text:'“Vijf! Je bent een natuurtalent, meneer.” Hij stopt de muizen in een zak die verdacht beweegt.\n\n“Eerlijk is eerlijk. Hales horloge? Dat heb ik gerold. Om negen uur, toen hij nog leefde en me door de hele straat naschreeuwde. Maar dít vond ik vanochtend bij het kerkhofhek.”\n\nHij legt een zilveren manchetknop in je hand. Er staat een staf op, met een slang eromheen gekruld.',choices:[C('Een doktersteken',null)]};}
+    if(q===1)return{text:`“${S.mice} van de vijf. Ze rennen langs de muren en tussen de graven. Kom dichtbij en grijp!”`,choices:[C('Ik ga verder',null)]};
+    if(q===3)return{text:'“Hou dat knoopje maar. Ik wil er niks mee te maken hebben. Zilver met een slang erop, dat brengt ongeluk.”',choices:[C('Tot ziens, Ned',null)]};
+    return{text:first?'Een jongen met een pet die te groot is en vingers die te snel zijn. “Wat moet je? Ik heb niks gedaan. Nou ja. Niet vannacht.”':'“Jij weer.”',
+      choices:[C('Wat weet je over Hale?',()=>({text:'“Niks voor niks, meneer. Barnes betaalt een penny per muis, de stad wil van de plaag af. Ik heb er vijf nodig en die beesten zijn sneller dan ik.\n\nVang er vijf voor me, dan vertel ik je iets wat Barnes niet weet.”',
+        choices:[C('Ik vang vijf muizen',()=>{S.q.mice=1;toast('Nieuwe opdracht: vang vijf muizen voor Ned.');return null;}),C('Vang ze zelf maar',null)]})),C('Niks',null)]};},
+  tobias(){const first=!S.talked.tobias;S.talked.tobias=true;const q=S.q.lamps;
+    if(q===2){S.q.lamps=3;S.q.ledger=Math.max(S.q.ledger,1);addClue('tobias');return{text:'Crane kijkt naar de brandende lantaarns en knikt. “Zo. Nu kan ik mijn doden weer zien.”\n\n“Vorige week kwam Hale hier langs, met een zilveren kist onder zijn arm. Chirurgengereedschap, zei hij. Onderpand van een heer die niet kon betalen. ‘Die gaat duur betalen, Crane,’ zei hij, en hij lachte.\n\nZijn kasboek ligt vast nog in zijn winkel. De deur is ingetrapt, maar niemand durft naar binnen.”',
+      choices:[C('Waar is het pandjeshuis?',()=>({text:'“Fenwick Lane, westkant, net voorbij de kruising richting de kerk. Drie gouden ballen boven de deur.”',choices:[C('Dank je',null)]}))]};}
+    if(q===1){const n=S.lit.filter(Boolean).length;return{text:`“${n} van de drie. Ze staan in de hoeken van het kerkhof. De olie zit er nog in.”`,choices:[C('Ik ga verder',null)]};}
+    if(q===3)return{text:'“Het pandjeshuis. Westkant van Fenwick Lane, voorbij de kruising. Drie gouden ballen.”',choices:[C('Goed',null)]};
+    return{text:first?'Een kromme man leunt op een schop. Zijn laarzen zijn zwart van de klei. “Het kerkhof is gesloten. Ook voor nieuwsgierigen.”':'“U weer.”',
+      choices:[C('Was u hier vannacht?',()=>({text:'“Ik sliep in mijn schuur. Ik hoorde niks.” Hij spuugt. “Die zuinige dominee laat de lantaarns hier doven om olie te sparen. Daarom zag niemand wat.\n\nSteek de drie lantaarns op het kerkhof aan. Ik word te oud voor die ladder. Dan praten we.”',
+        choices:[C('Ik steek ze aan',()=>{S.q.lamps=1;toast('Nieuwe opdracht: steek de drie lantaarns op het kerkhof aan.');return null;}),C('Doe het zelf',null)]})),C('Niets',null)]};},
+  whitmore(){const first=!S.talked.whitmore;S.talked.whitmore=true;if(first)addClue('leugen');
+    const back=()=>[C('Nog iets, dokter',()=>DLG.whitmore()),C('Goedenavond',null)];const ch=[];
+    if(has('jack')&&!S.asked.jack)ch.push(C('Ouwe Jack zag u tot half één in de kroeg',()=>{S.asked.jack=true;return{text:'Zijn kaak verstrakt. “Jack is een dronkaard. Ik... ging misschien even een glas drinken. Daarna was ik thuis. Uiteraard.”',choices:back()};}));
+    if(has('ned')&&!S.asked.ned)ch.push(C('U mist een manchetknop, dokter',()=>{S.asked.ned=true;return{text:'Hij trekt onwillekeurig zijn mouw over zijn pols. “Die ben ik weken geleden verloren. Is dat alles? Het is koud.”',choices:back()};}));
+    if(has('ledger')&&!S.asked.ledger)ch.push(C('Hale had uw chirurgijnsset in onderpand',()=>{S.asked.ledger=true;return{text:'Even is het stil. Dan zegt hij zacht: “U heeft geen idee waar u mee speelt. Goedenavond.”\n\nHij draait zich om, maar gaat niet naar binnen.',choices:back()};}));
+    ch.push(C('Goedenavond, dokter',null));
+    return{text:first?'Een lange heer in een zwarte jas, met een leren tas in zijn hand. Hij ruikt naar carbol en brandewijn. “Goedenavond. Een akelige zaak, die arme Hale. Ik was de hele avond thuis, bij mijn boeken. Ik heb niets gezien of gehoord.”':'“Nog meer vragen? Ik ben arts, geen politieagent.”',choices:ch};},
+  sal(){S.talked.sal=true;return{text:mpick(['“Ik zie niks, maar ik hoor alles. Vannacht hoorde ik dure schoenen op de keien. Leer dat kraakt. Richting de kerk, en later terug. Haastig.”',
+    '“De muizen hebben het druk vannacht. Ned Price zit achter ze aan voor een penny per stuk.”','“Die dokter loopt elke nacht langs. Vannacht twee keer.”','“Een penny voor een blinde? Nee? Dan krijgt u er ook niks voor terug.”']),choices:[C('Dank je, Sal',null)]};},
+  pell(){S.talked.pell=true;return{text:mpick(['“Mijn Albert ligt daar, achter het hek. Crane laat de lantaarns doven, de dominee wil olie sparen. Schande.”',
+    '“Dat bloemenmeisje rende vannacht gillend langs de trappen. Ze verloor iets. Het blonk in het gras.”','“Hale kwam hier vorige week. Hij lachte op het kerkhof. Wie lacht er nou op een kerkhof?”']),choices:[C('Sterkte, mevrouw',null)]};},
+};
+function barnesChoices(){return[
+  C('Wie kende Hale?',()=>({text:'“Halve wijk stond bij hem in het krijt. Maggie Doyle van The Crooked Raven. Het bloemenmeisje bij de pomp op Hanbury Row. Ned Price, die bij de kisten aan de oostkant rondhangt. Crane, de doodgraver, achter op het kerkhof. En de dokter woont tegenover de kroeg.\n\nMensen praten liever met u dan met een uniform.”',choices:barnesChoices()})),
+  C('Ik weet wie het gedaan heeft',accuseNode),C('Ik ga rondvragen',null)];}
+function accuseNode(){const n=S.clues.length;
+  if(n<4)return{text:`“Op basis van wat? U heeft ${n} aanwijzing${n===1?'':'en'}. Kom terug met minstens vier, dan luister ik.”`,choices:[C('Goed',null)]};
+  return{text:'“Goed dan. Wie heeft Edmund Hale vermoord?”',choices:[...SUSPECTS.map(s=>C(s.name,()=>accuse(s.id))),C('Nog niet',null)]};}
+function accuse(id){
+  if(id==='whitmore'){S.solved=true;save();return{text:'Barnes knikt langzaam. “De dokter. God sta ons bij.”\n\nHij brengt zijn fluitje naar zijn lippen. Even later klinken voetstappen in de mist, richting Fenwick Lane.',choices:[C('Verder',()=>{showEnd();return null;})]};}
+  S.wrong.push(id);save();return{text:WRONG[id],choices:[C('Ik zoek verder',null)]};}
+function npcStatus(id){if(S.solved)return null;if(!S.talked[id]&&NPC_DEFS[id])return'new';
+  switch(id){
+    case'barnes':return S.clues.length>=4?'ready':null;
+    case'maggie':return S.q.gin===0?'new':S.q.gin===2?'ready':null;
+    case'lizzie':return S.q.locket===0?'new':S.q.locket===2?'ready':null;
+    case'ned':return S.q.mice===0?'new':(S.q.mice===1&&S.mice>=5)?'ready':null;
+    case'tobias':return S.q.lamps===0?'new':S.q.lamps===2?'ready':null;
+    case'jack':return has('jack')?null:'new';
+    case'whitmore':return((has('jack')&&!S.asked.jack)||(has('ned')&&!S.asked.ned)||(has('ledger')&&!S.asked.ledger))?'new':null;
+  }return null;}
+function objective(){
+  if(S.solved)return['Zaak gesloten','Dr. Whitmore is gearresteerd. De mist mag blijven.'];
+  if(!S.talked.barnes)return['Opdracht','Ga naar agent Barnes op het kerkhof, aan het noordeinde van Fenwick Lane.'];
+  const n=S.clues.length;
+  if(S.q.gin===2)return['Maggie','Breng het vaatje gin naar Maggie in The Crooked Raven.'];
+  if(S.q.locket===2)return['Lizzie','Breng het medaillon terug naar Lizzie bij de pomp op Hanbury Row.'];
+  if(S.q.mice===1&&S.mice>=5)return['Ned','Je hebt vijf muizen. Breng ze naar Ned aan de oostkant van Hanbury Row.'];
+  if(S.q.lamps===2)return['Tobias','De lantaarns branden. Ga terug naar Tobias Crane bij zijn schuur.'];
+  if(n>=6)return['Genoeg bewijs',`Je hebt ${n} aanwijzingen. Ga naar agent Barnes en wijs de dader aan.`];
+  if(S.q.ledger===1)return['Pandjeshuis','Zoek Hales kasboek bij het pandjeshuis, westkant van Fenwick Lane, net voorbij de kruising.'];
+  if(S.q.gin===1)return['Maggie','Haal het vaatje gin uit de steeg naast de kroeg.'];
+  if(S.q.locket===1)return['Lizzie','Zoek Lizzies medaillon bij de kale boom naast de kerktrappen.'];
+  if(S.q.mice===1)return['Ned',`Vang muizen voor Ned: ${S.mice} van de 5.`];
+  if(S.q.lamps===1)return['Tobias',`Steek de lantaarns op het kerkhof aan: ${S.lit.filter(Boolean).length} van de 3.`];
+  if(n>=4)return['Verder','Praat verder met de buurt, of ga naar Barnes om iemand te beschuldigen.'];
+  return['Rondvragen','Praat met de buurt. Een ! boven iemand betekent dat diegene iets voor je heeft.'];}
+
+/* items */
+const items=[
+  {id:'gin',x:12.4,z:17.6,label:'Pak het vaatje gin',active:()=>S.q.gin===1,spark:sparkle(12.4,1.0,17.6),use(){S.q.gin=2;applyState();toast('Je tilt het vaatje op. Zwaar, en het klotst.');}},
+  {id:'locket',x:-6.3,z:-47.7,label:'Raap het medaillon op',active:()=>S.q.locket===1,spark:sparkle(-6.3,0.35,-47.7),use(){S.q.locket=2;applyState();toast('Een gouden medaillon. Binnenin: een vrouw met Lizzies ogen.');}},
+  ...questLamps.map((L,i)=>({id:'lamp'+i,x:L.pos.x,z:L.pos.z,label:'Steek de lantaarn aan',active:()=>S.q.lamps===1&&!S.lit[i],spark:sparkle(L.pos.x,1.4,L.pos.z),
+    use(){S.lit[i]=true;setLamp(L,true);const n=S.lit.filter(Boolean).length;if(n===3){S.q.lamps=2;toast('Alle drie de lantaarns branden. Terug naar Tobias.');}else toast(`Lantaarn aangestoken: ${n} van de 3.`);}})),
+  {id:'ledger',x:-5.0,z:-18,label:'Lees het kasboek',active:()=>S.q.ledger===1,spark:sparkle(-5.0,0.6,-18),
+    use(){S.q.ledger=3;addClue('ledger');openNode({text:'Het kasboek ligt opengeslagen in de modder, de bladzijden nat. Tussen de rijen schulden staat één regel in rode inkt:\n\n“S.W. Zilveren chirurgijnsset, onderpand. Geen aflossing. Brief gestuurd: £50 vóór zaterdag, of de hele wijk hoort waarom zijn praktijk in Edinburgh werd gesloten.”',choices:[C('Dichtslaan',null)]},'Kasboek van E. Hale','Gevonden bij het pandjeshuis');}},
+];
+
+/* ---------- state, save, HUD ---------- */
+const KEY='mist-whitechapel-v1';
+function save(){try{localStorage.setItem(KEY,JSON.stringify({S,player}));}catch(e){}}
+function loadSave(){try{return JSON.parse(localStorage.getItem(KEY)||'null');}catch(e){return null;}}
+function applyState(){barrel.visible=S.q.gin<2;locket.visible=S.q.locket===1;questLamps.forEach((L,i)=>setLamp(L,!!S.lit[i]));
+  const w=npcs.whitmore;w.mesh.visible=!S.solved;w.label.visible=false;if(S.solved){w.obst[0]=w.obst[1]=w.obst[2]=w.obst[3]=9999;}refreshHUD();}
+function refreshHUD(){const[a,b]=objective();$('objT').textContent=a;$('objX').textContent=b;$('clueCount').textContent=S.clues.length;}
+function addClue(id){if(has(id))return;S.clues.push(id);toast('Genoteerd: '+CLUES[id].t);chime();const b=$('bookBtn');b.classList.remove('pulse');void b.offsetWidth;b.classList.add('pulse');save();refreshHUD();}
+let toastQ=[],toastBusy=false;
+function toast(msg){toastQ.push(msg);if(!toastBusy)nextToast();}
+function nextToast(){const m=toastQ.shift();const el=$('toast');if(!m){toastBusy=false;el.hidden=true;return;}toastBusy=true;el.textContent=m;el.hidden=false;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');setTimeout(nextToast,2900);}
+
+/* dialogue */
+function openNode(node,name,role){$('dName').textContent=name;$('dRole').textContent=role||'';$('dText').textContent=node.text;const box=$('dChoices');box.replaceChildren();
+  (node.choices&&node.choices.length?node.choices:[C('Verder',null)]).forEach(ch=>{const b=document.createElement('button');b.type='button';b.className='choice';b.textContent=ch.t;
+    b.addEventListener('click',()=>{const nx=ch.f?ch.f():null;refreshHUD();if(nx)openNode(nx,name,role);else closeDialog();});box.appendChild(b);});
+  $('dialog').hidden=false;$('dialog').scrollTop=0;releaseInputs();}
+function closeDialog(){$('dialog').hidden=true;save();refreshHUD();}
+function talkTo(id){const n=npcs[id];let node;if(n.ambient)node={text:mpick(PATRON_LINES),choices:[C('Verder',null)]};else node=DLG[id]();refreshHUD();openNode(node,n.ambient?'Kroegganger':n.name,n.ambient?'':n.role);}
+
+/* notebook */
+function renderBook(){
+  $('bookClues').innerHTML=CLUE_ORDER.map(id=>has(id)?`<p class="clue"><b>${CLUES[id].t}.</b> ${CLUES[id].d}<small>Bron: ${CLUES[id].src}</small></p>`:`<p class="clue missing">Nog niet gevonden.</p>`).join('')+`<p class="clue"><small>${S.clues.length} van de ${CLUE_ORDER.length} aanwijzingen. Bij vier of meer kun je bij agent Barnes iemand beschuldigen.</small></p>`;
+  const Q=[];const st=(v,open,ready)=>v===3?'afgerond':v===2?ready:open;
+  if(S.talked.barnes)Q.push(['Praat met agent Barnes','afgerond']);
+  if(S.q.gin)Q.push(['Maggie: het vaatje gin uit de steeg',st(S.q.gin,'open','terugbrengen')]);
+  if(S.q.locket)Q.push(['Lizzie: haar medaillon bij de kerk',st(S.q.locket,'open','terugbrengen')]);
+  if(S.q.mice)Q.push(['Ned: vijf muizen vangen',S.q.mice===3?'afgerond':`${Math.min(5,S.mice)}/5`]);
+  if(S.q.lamps)Q.push(['Tobias: drie lantaarns aansteken',S.q.lamps===3?'afgerond':S.q.lamps===2?'terugmelden':`${S.lit.filter(Boolean).length}/3`]);
+  if(S.q.ledger)Q.push(['Het kasboek in het pandjeshuis',S.q.ledger===3?'gelezen':'open']);
+  $('bookQuests').innerHTML=Q.length?Q.map(([a,b])=>`<p class="quest"><span>${a}</span><i>· ${b}</i></p>`).join(''):'<p class="clue missing">Nog geen opdrachten. Begin bij agent Barnes op het kerkhof.</p>';
+  $('suspectsWrap').hidden=!S.talked.barnes;
+  $('bookSuspects').innerHTML=SUSPECTS.map(s=>`<p class="clue"><b>${s.name}.</b> ${s.note}${S.wrong.includes(s.id)?' <small>Onterecht beschuldigd.</small>':''}</p>`).join('');}
+function openBook(){renderBook();$('book').hidden=false;$('bookBtn').classList.remove('pulse');releaseInputs();}
+$('bookBtn').addEventListener('click',openBook);
+$('bookClose').addEventListener('click',()=>{$('book').hidden=true;});
+let resetArmed=false;
+$('resetBtn').addEventListener('click',()=>{if(!resetArmed){resetArmed=true;$('resetBtn').textContent='Zeker? Tik nog eens';setTimeout(()=>{resetArmed=false;$('resetBtn').textContent='Nieuw spel';},3000);return;}
+  resetArmed=false;$('resetBtn').textContent='Nieuw spel';resetGame();$('book').hidden=true;});
+function resetGame(){S=freshState();Object.assign(player,START);applyState();save();}
+function showEnd(){$('dialog').hidden=true;const t=Math.round(S.t);$('stClues').textContent=`${S.clues.length} van de ${CLUE_ORDER.length}`;$('stWrong').textContent=String(S.wrong.length);
+  $('stTime').textContent=`${Math.floor(t/60)} min ${t%60} s`;$('end').hidden=false;applyState();bell(3);}
+$('btnAgain').addEventListener('click',()=>{resetGame();$('end').hidden=true;});
+$('btnWander').addEventListener('click',()=>{$('end').hidden=true;});
+
+/* ---------- audio ---------- */
+let AC=null,master=null,pubGain=null,soundOn=true;
+function startAudio(){if(AC)return;try{AC=new(window.AudioContext||window.webkitAudioContext)();const sr=AC.sampleRate,len=sr*3;
+  const brown=AC.createBuffer(1,len,sr),bd=brown.getChannelData(0);let last=0;for(let i=0;i<len;i++){last=(last+0.02*(Math.random()*2-1))/1.02;bd[i]=last*3.5;}
+  const white=AC.createBuffer(1,len,sr),wd=white.getChannelData(0);for(let i=0;i<len;i++)wd[i]=Math.random()*2-1;
+  master=AC.createGain();master.gain.value=soundOn?0.9:0;master.connect(AC.destination);
+  const w=AC.createBufferSource();w.buffer=brown;w.loop=true;w.start();const wf=AC.createBiquadFilter();wf.type='lowpass';wf.frequency.value=380;const wg=AC.createGain();wg.gain.value=0.4;w.connect(wf).connect(wg).connect(master);
+  const l1=AC.createOscillator();l1.frequency.value=0.07;const lg1=AC.createGain();lg1.gain.value=220;l1.connect(lg1).connect(wf.frequency);l1.start();
+  const l2=AC.createOscillator();l2.frequency.value=0.13;const lg2=AC.createGain();lg2.gain.value=0.18;l2.connect(lg2).connect(wg.gain);l2.start();
+  const m=AC.createBufferSource();m.buffer=white;m.loop=true;m.start();const b1=AC.createBiquadFilter();b1.type='bandpass';b1.frequency.value=520;b1.Q.value=1.4;const b2=AC.createBiquadFilter();b2.type='bandpass';b2.frequency.value=1150;b2.Q.value=2.2;
+  const am=AC.createGain();am.gain.value=0.45;const ao=AC.createOscillator();ao.frequency.value=3.1;const ag=AC.createGain();ag.gain.value=0.3;ao.connect(ag).connect(am.gain);ao.start();
+  pubGain=AC.createGain();pubGain.gain.value=0;m.connect(b1).connect(am);m.connect(b2).connect(am);am.connect(pubGain).connect(master);
+  bell(2);}catch(e){AC=null;}}
+function bell(n){if(!AC)return;const t0=AC.currentTime+0.4;for(let k=0;k<n;k++){const t=t0+k*2.6;[[196,0.5],[392,0.25],[466,0.15],[588,0.12],[784,0.06]].forEach(([f,a])=>{
+  const o=AC.createOscillator();o.frequency.value=f;const g=AC.createGain();g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(a*0.3,t+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t+4.5);o.connect(g).connect(master);o.start(t);o.stop(t+4.6);});}}
+function squeak(){if(!AC)return;const t=AC.currentTime;const o=AC.createOscillator();o.type='triangle';o.frequency.setValueAtTime(2600,t);o.frequency.exponentialRampToValueAtTime(4200,t+0.06);o.frequency.exponentialRampToValueAtTime(2200,t+0.14);
+  const g=AC.createGain();g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.1,t+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t+0.16);o.connect(g).connect(master);o.start(t);o.stop(t+0.2);}
+function chime(){if(!AC)return;const t=AC.currentTime;[[659,0],[988,0.12]].forEach(([f,d])=>{const o=AC.createOscillator();o.type='sine';o.frequency.value=f;const g=AC.createGain();
+  g.gain.setValueAtTime(0.0001,t+d);g.gain.exponentialRampToValueAtTime(0.12,t+d+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t+d+1.2);o.connect(g).connect(master);o.start(t+d);o.stop(t+d+1.3);});}
+$('soundBtn').addEventListener('click',()=>{soundOn=!soundOn;$('soundBtn').textContent='Geluid: '+(soundOn?'aan':'uit');if(master)master.gain.value=soundOn?0.9:0;});
+document.addEventListener('visibilitychange',()=>{if(!AC)return;if(document.hidden)AC.suspend();else AC.resume();});
+
+/* ---------- input ---------- */
+const input={jx:0,jy:0};const keys={};
+let stickId=null,lookId=null,stickO=null,lookL=null;
+const cv=$('c');
+function uiOpen(){return!$('dialog').hidden||!$('book').hidden||!$('start').hidden||!$('end').hidden;}
+function releaseInputs(){stickId=lookId=null;input.jx=input.jy=0;$('stick').hidden=true;for(const k in keys)keys[k]=false;}
+cv.addEventListener('pointerdown',e=>{if(uiOpen())return;try{cv.setPointerCapture(e.pointerId);}catch(_){}
+  if(e.pointerType!=='mouse'&&e.clientX<innerWidth*0.45&&stickId===null){stickId=e.pointerId;stickO={x:e.clientX,y:e.clientY};const s=$('stick');s.style.left=e.clientX+'px';s.style.top=e.clientY+'px';$('knob').style.transform='';s.hidden=false;$('touchHint').hidden=true;}
+  else if(lookId===null){lookId=e.pointerId;lookL={x:e.clientX,y:e.clientY};}});
+cv.addEventListener('pointermove',e=>{
+  if(e.pointerId===stickId){let dx=e.clientX-stickO.x,dy=e.clientY-stickO.y;const d=Math.hypot(dx,dy),mx=55;if(d>mx){dx*=mx/d;dy*=mx/d;}input.jx=dx/mx;input.jy=dy/mx;$('knob').style.transform=`translate(${dx}px,${dy}px)`;}
+  else if(e.pointerId===lookId){const s=e.pointerType==='mouse'?0.0042:0.0065;player.yaw-=(e.clientX-lookL.x)*s;player.pitch=Math.max(-1.2,Math.min(1.1,player.pitch-(e.clientY-lookL.y)*s));lookL={x:e.clientX,y:e.clientY};}});
+function endPtr(e){if(e.pointerId===stickId){stickId=null;input.jx=input.jy=0;$('stick').hidden=true;}if(e.pointerId===lookId)lookId=null;}
+cv.addEventListener('pointerup',endPtr);cv.addEventListener('pointercancel',endPtr);
+addEventListener('keydown',e=>{if($('start').hidden===false&&e.key==='Enter'){$('btnStart').click();return;}
+  if(e.key==='Escape'){if(!$('book').hidden)$('book').hidden=true;else if(!$('dialog').hidden)closeDialog();return;}
+  if(uiOpen())return;const k=e.key.toLowerCase();keys[k]=true;if(k==='e'||k===' ')doInteract();if(k==='n')openBook();});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;});
+$('act').addEventListener('click',()=>doInteract());
+
+/* interaction */
+let target=null;
+function findTarget(){let best=null,bd=1e9;const px=player.x,pz=player.z;
+  for(const n of Object.values(npcs)){if(!n.mesh.visible)continue;const d=Math.hypot(n.x-px,n.z-pz);if(d<2.4&&d<bd){bd=d;best={type:'npc',id:n.id,label:n.ambient?'Luister':'Praat met '+n.name.replace('Dr. Silas ','dr. ').replace('Agent ','agent ')};}}
+  for(const it of items){if(!it.active())continue;const d=Math.hypot(it.x-px,it.z-pz);if(d<2.3&&d<bd){bd=d;best={type:'item',it,label:it.label};}}
+  if(S.q.mice===1&&S.mice<5)for(const m of mice){if(!m.alive)continue;const d=Math.hypot(m.x-px,m.z-pz);if(d<1.9&&d<bd){bd=d;best={type:'mouse',m,label:'Grijp de muis'};}}
+  return best;}
+function doInteract(){if(!target||uiOpen())return;
+  if(target.type==='npc')talkTo(target.id);
+  else if(target.type==='item'){target.it.use();save();refreshHUD();}
+  else if(target.type==='mouse'){const m=target.m;m.alive=false;m.m.visible=false;m.respawn=6;S.mice++;squeak();toast(S.mice>=5?'Vijf muizen! Breng ze naar Ned.':`Muis gevangen: ${S.mice} van de 5.`);save();refreshHUD();}
+  target=null;}
+
+/* ---------- minimap ---------- */
+const mapC=$('map'),mg=mapC.getContext('2d');
+function drawMap(){const Wd=mapC.width,sc=Wd/2/34;mg.clearRect(0,0,Wd,Wd);mg.save();mg.beginPath();mg.arc(Wd/2,Wd/2,Wd/2-2,0,TAU);mg.clip();
+  mg.fillStyle='rgba(7,9,11,.85)';mg.fillRect(0,0,Wd,Wd);mg.translate(Wd/2,Wd/2);mg.rotate(player.yaw);
+  const X=x=>(x-player.x)*sc,Z=z=>(z-player.z)*sc;
+  mg.fillStyle='#2b3034';for(const w of WALK)mg.fillRect(X(w[0]),Z(w[2]),(w[1]-w[0])*sc,(w[3]-w[2])*sc);
+  mg.fillStyle='#1f2a1e';mg.fillRect(X(4),Z(-70),22*sc,26*sc);
+  mg.fillStyle='#4b4740';mg.fillRect(X(-17),Z(-71),10*sc,18*sc);mg.fillRect(X(-14.5),Z(-53),5*sc,5*sc);
+  mg.fillStyle='#5a3a22';mg.fillRect(X(5.8),Z(4.3),7.4*sc,11.4*sc);
+  for(const n of Object.values(npcs)){if(n.ambient||!n.mesh.visible)continue;const st=npcStatus(n.id);mg.fillStyle=st==='ready'?'#ffe08a':st?'#e6b25f':'#8b938e';mg.beginPath();mg.arc(X(n.x),Z(n.z),st?4.5:3,0,TAU);mg.fill();}
+  mg.fillStyle='#fff3cf';for(const it of items){if(!it.active())continue;mg.beginPath();mg.arc(X(it.x),Z(it.z),3,0,TAU);mg.fill();}
+  mg.restore();mg.fillStyle='#e6b25f';mg.beginPath();mg.moveTo(Wd/2,Wd/2-9);mg.lineTo(Wd/2-6,Wd/2+6);mg.lineTo(Wd/2+6,Wd/2+6);mg.closePath();mg.fill();}
+
+/* ---------- loop ---------- */
+const clock=new THREE.Clock();let t=0,playing=false,lightT=0,mapT=0,saveT=0,bob=0;
+const tmp=new Vector3();
+function assignLights(){const arr=lamps.filter(l=>l.on).map(l=>[l,(l.pos.x-player.x)**2+(l.pos.z-player.z)**2]).sort((a,b)=>a[1]-b[1]);
+  pool.forEach((pl,i)=>{const e=arr[i];if(e){pl.position.copy(e[0].pos);pl.intensity=LAMP_I;}else pl.intensity=0;});}
+function angLerp(a,b,k){let d=((b-a+Math.PI)%TAU+TAU)%TAU-Math.PI;return a+d*k;}
+function updateMice(dt){for(const m of mice){
+  if(!m.alive){m.respawn-=dt;if(m.respawn<=0){const[x,z]=mouseSpot();m.x=m.tx=x;m.z=m.tz=z;m.alive=true;m.m.visible=true;}continue;}
+  const dx=m.x-player.x,dz=m.z-player.z,dp=Math.hypot(dx,dz);let sp=2.2;
+  if(dp<1.35){const ax=m.x+dx/dp*3,az=m.z+dz/dp*3;if(!blocked(ax,az,0.1)){m.tx=ax;m.tz=az;}else{m.tx=m.x-dz/dp*3;m.tz=m.z+dx/dp*3;}m.wait=0;sp=3.6;}
+  if(m.wait>0){m.wait-=dt;continue;}
+  const ex=m.tx-m.x,ez=m.tz-m.z,d=Math.hypot(ex,ez);
+  if(d<0.1){m.wait=MR(0.3,2.2);for(let k=0;k<6;k++){let nx,nz;if(Math.abs(m.x)<5.6&&m.z>-40&&Math.random()<0.85){nx=Math.random()<0.12?-Math.sign(m.x||1)*MR(4.5,5.3):Math.sign(m.x||1)*MR(4.5,5.3);nz=m.z+MR(-6,6);}
+    else{nx=m.x+MR(-5,5);nz=m.z+MR(-5,5);}if(!blocked(nx,nz,0.1)){m.tx=nx;m.tz=nz;break;}}continue;}
+  const st=Math.min(d,sp*dt);const nx=m.x+ex/d*st,nz=m.z+ez/d*st;if(blocked(nx,nz,0.08)){m.tx=m.x;m.tz=m.z;continue;}
+  m.x=nx;m.z=nz;m.m.position.set(m.x,0.07+Math.abs(Math.sin(t*28+m.ph))*0.015,m.z);m.m.rotation.y=Math.atan2(ex,ez);}}
+function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta(),0.05);t+=dt;
+  const active=playing&&!uiOpen();
+  if(playing&&!S.solved&&$('end').hidden)S.t+=dt;
+  if(active){let mx=input.jx,my=input.jy;
+    if(keys['w']||keys['arrowup'])my=-1;if(keys['s']||keys['arrowdown'])my=1;if(keys['a'])mx=-1;if(keys['d'])mx=1;
+    if(keys['arrowleft'])player.yaw+=1.8*dt;if(keys['arrowright'])player.yaw-=1.8*dt;
+    const mag=Math.min(1,Math.hypot(mx,my));
+    if(mag>0.1){const fx=-Math.sin(player.yaw),fz=-Math.cos(player.yaw),rx=Math.cos(player.yaw),rz=-Math.sin(player.yaw);
+      let vx=fx*(-my)+rx*mx,vz=fz*(-my)+rz*mx;const vl=Math.hypot(vx,vz)||1;const sp=3.3*mag;vx=vx/vl*sp*dt;vz=vz/vl*sp*dt;
+      if(!blocked(player.x+vx,player.z))player.x+=vx;if(!blocked(player.x,player.z+vz))player.z+=vz;bob+=dt*9*mag;}}
+  camera.position.set(player.x,1.62+Math.sin(bob)*0.035,player.z);camera.rotation.set(player.pitch,player.yaw,0);
+  tmp.set(Math.cos(player.yaw)*0.25-Math.sin(player.yaw)*0.3,-0.35,-Math.sin(player.yaw)*0.25-Math.cos(player.yaw)*0.3);lantern.position.copy(camera.position).add(tmp);
+  lantern.intensity=3.0+Math.sin(t*9)*0.15+Math.sin(t*23)*0.08;
+  lightT-=dt;if(lightT<=0){lightT=0.25;assignLights();}
+  for(let i=0;i<litMats.length;i++)litMats[i].color.setScalar(litBase[i]*(0.88+0.08*Math.sin(t*6+litPhase[i])+0.05*Math.sin(t*13.7+litPhase[i]*2)));
+  const fl=0.75+0.25*Math.sin(t*11)*Math.sin(t*7.3+1);fireLight.intensity=4+fl*3;fireGlow.material.opacity=0.55+fl*0.35;fireMesh.scale.y=0.85+fl*0.3;
+  pool.forEach((pl,i)=>{if(pl.intensity>0)pl.intensity=LAMP_I*(0.95+0.05*Math.sin(t*5+i*1.7));});
+  for(const n of Object.values(npcs)){const dx=player.x-n.x,dz=player.z-n.z,d=Math.hypot(dx,dz);
+    if(!n.sit&&d<5&&n.mesh.visible){n.ry=angLerp(n.ry,Math.atan2(dx,dz),Math.min(1,dt*3));}else if(!n.sit)n.ry=angLerp(n.ry,NPC_DEFS[n.id]?.ry??n.ry,dt*0.8);
+    n.mesh.rotation.y=n.ry;n.mesh.scale.y=1+Math.sin(t*1.6+n.x)*0.006;
+    if(n.label){n.label.visible=n.mesh.visible&&d<7;const st=n.mesh.visible?npcStatus(n.id):null;n.mark.visible=!!st&&d<55;if(st){n.mark.material=st==='ready'?markReady:markNew;n.mark.position.y=n.top+1.0+Math.sin(t*2.5)*0.08;}}}
+  updateMice(dt);
+  for(const it of items){const a=it.active();it.spark.visible=a;if(a){const s=0.55+0.25*Math.sin(t*4+it.x);it.spark.scale.set(s,s,1);}}
+  if(locket.visible)locket.rotation.y+=dt*0.6;
+  for(const p of puffs)p.s.position.x=p.x+Math.sin(t*0.05+p.ph)*p.a;
+  moon.position.copy(camera.position).add(MOON_OFF);moonDisc.position.copy(moon.position);
+  if(pubGain){const d=Math.hypot(player.x-pubCenter.x,player.z-pubCenter.z);const inside=player.x>5.8&&player.x<13.2&&player.z>4.3&&player.z<15.7;pubGain.gain.setTargetAtTime(inside?0.55:Math.pow(Math.max(0,1-d/24),1.6)*0.4,AC.currentTime,0.3);}
+  if(active){const nt=findTarget();if((nt&&nt.label)!==(target&&target.label)){$('act').textContent=nt?nt.label:'';}target=nt;$('act').hidden=!nt;}else $('act').hidden=true;
+  mapT-=dt;if(mapT<=0&&playing){mapT=0.1;drawMap();}
+  saveT-=dt;if(saveT<=0&&playing){saveT=3;save();}
+  renderer.render(scene,camera);}
+
+/* ---------- boot ---------- */
+function boot(data){const d=(data&&data.S)?data:loadSave();
+  if(d&&d.S){S=Object.assign(freshState(),d.S);S.q=Object.assign(freshState().q,d.S.q||{});if(d.player)Object.assign(player,d.player);
+    if(blocked(player.x,player.z))Object.assign(player,START);$('btnStart').textContent='Verder spelen';$('btnNew').hidden=false;}
+  applyState();$('btnStart').disabled=false;$('loading').hidden=true;frame();}
+function begin(){$('start').hidden=true;$('hud').hidden=false;playing=true;startAudio();if(AC&&AC.state==='suspended')AC.resume();
+  if(matchMedia('(pointer:coarse)').matches)$('touchHint').hidden=false;
+  try{navigator.wakeLock?.request('screen').catch(()=>{});}catch(e){}
+  refreshHUD();if(S.solved)toast('De zaak is al opgelost. Je mag rondlopen.');}
+const fsEl=document.documentElement;
+const fsOK=!!(fsEl.requestFullscreen||fsEl.webkitRequestFullscreen)&&(document.fullscreenEnabled??document.webkitFullscreenEnabled??true);
+const isFs=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
+function enterFs(){if(!fsOK||isFs())return Promise.resolve(false);
+  try{const r=(fsEl.requestFullscreen?fsEl.requestFullscreen({navigationUI:'hide'}):fsEl.webkitRequestFullscreen());
+    return Promise.resolve(r).then(()=>{try{screen.orientation?.lock?.('landscape').catch(()=>{});}catch(e){}return true;}).catch(()=>false);}catch(e){return Promise.resolve(false);}}
+function exitFs(){try{(document.exitFullscreen||document.webkitExitFullscreen)?.call(document);}catch(e){}}
+function fsHelp(){toast(/iPhone|iPod/.test(navigator.userAgent)?'iPhone: tik op Deel → Zet op beginscherm, en start het spel vanaf dat icoon.':'Volledig scherm kan hier niet. Open de pagina in een eigen tabblad.');}
+function syncFsBtn(){$('fsBtn').textContent=isFs()?'⛶ Venster':'⛶ Scherm';}
+document.addEventListener('fullscreenchange',()=>{syncFsBtn();dispatchEvent(new Event('resize'));});
+document.addEventListener('webkitfullscreenchange',()=>{syncFsBtn();dispatchEvent(new Event('resize'));});
+$('fsBtn').addEventListener('click',()=>{if(isFs())exitFs();else if(fsOK)enterFs().then(ok=>{if(!ok)fsHelp();});else fsHelp();});
+if(navigator.standalone||matchMedia('(display-mode: standalone)').matches)$('fsBtn').hidden=true;
+document.querySelectorAll('.home-link').forEach(a=>a.addEventListener('click',e=>{if(window.parent!==window){e.preventDefault();window.parent.postMessage({type:'mist:back'},location.origin);}}));
+$('btnStart').addEventListener('click',()=>{if(matchMedia('(pointer:coarse)').matches)enterFs();begin();});
+$('btnNew').addEventListener('click',()=>{if(matchMedia('(pointer:coarse)').matches)enterFs();resetGame();begin();});
+window.claude?.hot?.snapshot?.(()=>({S,player}));
+if(window.claude?.hot?.ready)window.claude.hot.ready(boot);else boot(window.claude?.hot?.data??{});
+</script>
+
+</html>

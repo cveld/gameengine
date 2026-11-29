@@ -14,7 +14,7 @@ in `styles.scss`, ...) are history; their behavior was ported as listed here.
 The home page (`app/pages/index.html`, `app/src/pages/home.ts`) renders one
 Bootstrap card per entry of `app/src/engine/catalog.ts` that is not `hidden`,
 in catalog order: `/engine`, `/memory`, `/simon`, `/maze`, `/maze-rooms`,
-`/flappy-muis`, `/coop`, `/orbit`, `/marble-race`. Tile hover styling is in
+`/flappy-muis`, `/coop`, `/orbit`, `/marble-race`, `/mist-whitechapel`. Tile hover styling is in
 `app/src/styles/site.css`.
 
 Routes are rewrites in `app/public/staticwebapp.config.json` (Azure Static
@@ -25,7 +25,7 @@ Unknown URLs show the home page.
 
 Static games live in `app/public/assets/<game>/` and keep their URLs
 (`/assets/<game>/index.html`, used directly on the Quest). Their routes
-(`/maze`, `/maze-rooms`, `/flappy-muis`, `/marble-race`, `/orbit/catch`)
+(`/maze`, `/maze-rooms`, `/flappy-muis`, `/marble-race`, `/mist-whitechapel`, `/orbit/catch`)
 rewrite to `app/pages/play/index.html` (`app/src/pages/play.ts`), which looks
 the path up in the catalog and shows the game in an iframe with a fixed,
 same-origin URL:
@@ -45,6 +45,27 @@ relay; `/orbit/diagnostics` is the PC console and `/orbit` the chooser.
 
 Adding a static game: put it in `app/public/assets/<game>/`, add a catalog
 entry with `embed`, and add a rewrite of its route to `/play/index.html`.
+
+## Mist over Whitechapel
+
+Added on November 29, 2026 at the user's request: a dark first-person murder
+mystery for phones (Victorian London, fog, gas lamps, a church with a
+graveyard, a busy pub, NPCs with tasks that yield clues). The source of truth
+is `2026-11 Mist over Whitechapel/index.html` in the Experiments repo; the copy
+in `app/public/assets/mist-whitechapel/index.html` adds a doctype and two
+"Terug naar start" links (title screen and notebook). Embedded they post
+`mist:back` (fixed target `/`); standalone they are plain links to `/`.
+
+- One HTML file, three.js r160 as an ES module from jsDelivr (needs network),
+  procedural geometry and canvas textures, no other assets. Progress is kept in
+  `localStorage` (`mist-whitechapel-v1`). UI strings are Dutch, like the game.
+- The catalog entry uses `layout: "fit"`; `.mist-whitechapel-frame-fit` in
+  `play.css` covers the whole viewport (including the version footer) and the
+  frame is granted `fullscreen; screen-wake-lock; autoplay`. On touch devices
+  the game requests fullscreen when the player taps "Begin" and has its own
+  fullscreen toggle; iPhone Safari has no element fullscreen, so the game shows
+  a hint to add it to the home screen instead.
+- When updating the game, copy the source again and re-apply the home links.
 
 ## Marble Race
 

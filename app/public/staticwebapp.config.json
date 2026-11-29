@@ -9,6 +9,7 @@
     { "route": "/maze-rooms", "rewrite": "/play/index.html" },
     { "route": "/flappy-muis", "rewrite": "/play/index.html" },
     { "route": "/marble-race", "rewrite": "/play/index.html" },
+    { "route": "/mist-whitechapel", "rewrite": "/play/index.html" },
     { "route": "/orbit/catch", "rewrite": "/play/index.html" },
     { "route": "/orbit/classic", "rewrite": "/orbit/classic/index.html" },
     { "route": "/orbit/diagnostics", "rewrite": "/orbit/diagnostics/index.html" },
