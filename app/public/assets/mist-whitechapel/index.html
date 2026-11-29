@@ -112,6 +112,7 @@ button:focus-visible{outline:2px solid var(--gas);outline-offset:2px}
   <div id="objective"><b id="objT">Opdracht</b><span id="objX"></span></div>
   <div class="hud-right">
     <canvas id="map" width="208" height="208" aria-label="Kaartje"></canvas>
+    <button id="vrBtn" class="chip" type="button" hidden>VR</button>
     <button id="fsBtn" class="chip" type="button" aria-label="Volledig scherm">⛶ Scherm</button>
     <button id="bookBtn" class="chip" type="button">Notities<span id="clueCount">0</span></button>
   </div>
@@ -159,9 +160,11 @@ button:focus-visible{outline:2px solid var(--gas);outline-offset:2px}
       <li><b>Gouden knop</b></li><li>praten, oppakken, aansteken</li>
       <li><b>! en ?</b></li><li>iemand heeft iets voor je of wacht op je</li>
     </ul>
+    <p class="kbd" id="vrHelp" hidden>In VR: linkerstick lopen, rechterstick draaien, trekker of A praten en kiezen, B of Y notities en terug. Je lantaarn zit in je linkerhand.</p>
     <p class="kbd">Op een computer: WASD of pijltjes, slepen met de muis, E om te praten, N voor je notities.</p>
     <div class="title-actions">
       <button id="btnStart" class="btn-gas" type="button" disabled>Begin</button>
+      <button id="btnVR" class="btn-gas" type="button" hidden>Speel in VR</button>
       <button id="btnNew" class="btn-ghost" type="button" hidden>Opnieuw beginnen</button>
       <a class="btn-ghost home-link" href="/">Terug naar start</a>
     </div>
@@ -896,7 +899,7 @@ $('bookClose').addEventListener('click',()=>{$('book').hidden=true;});
 let resetArmed=false;
 $('resetBtn').addEventListener('click',()=>{if(!resetArmed){resetArmed=true;$('resetBtn').textContent='Zeker? Tik nog eens';setTimeout(()=>{resetArmed=false;$('resetBtn').textContent='Nieuw spel';},3000);return;}
   resetArmed=false;$('resetBtn').textContent='Nieuw spel';resetGame();$('book').hidden=true;});
-function resetGame(){S=freshState();Object.assign(player,START);applyState();save();}
+function resetGame(){S=freshState();Object.assign(player,START);if(inVR)vrAlign=true;applyState();save();}
 function showEnd(){$('dialog').hidden=true;const t=Math.round(S.t);$('stClues').textContent=`${S.clues.length} van de ${CLUE_ORDER.length}`;$('stWrong').textContent=String(S.wrong.length);
   $('stTime').textContent=`${Math.floor(t/60)} min ${t%60} s`;$('end').hidden=false;applyState();bell(3);}
 $('btnAgain').addEventListener('click',()=>{resetGame();$('end').hidden=true;});
@@ -986,9 +989,11 @@ function updateMice(dt){for(const m of mice){
     else{nx=m.x+MR(-5,5);nz=m.z+MR(-5,5);}if(!blocked(nx,nz,0.1)){m.tx=nx;m.tz=nz;break;}}continue;}
   const st=Math.min(d,sp*dt);const nx=m.x+ex/d*st,nz=m.z+ez/d*st;if(blocked(nx,nz,0.08)){m.tx=m.x;m.tz=m.z;continue;}
   m.x=nx;m.z=nz;m.m.position.set(m.x,0.07+Math.abs(Math.sin(t*28+m.ph))*0.015,m.z);m.m.rotation.y=Math.atan2(ex,ez);}}
-function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta(),0.05);t+=dt;
+function frame(time,xrFrame){const dt=Math.min(clock.getDelta(),0.05);t+=dt;
   const active=playing&&!uiOpen();
   if(playing&&!S.solved&&$('end').hidden)S.t+=dt;
+  if(inVR)vrUpdate(dt,xrFrame,active);
+  else{
   if(active){let mx=input.jx,my=input.jy;
     if(keys['w']||keys['arrowup'])my=-1;if(keys['s']||keys['arrowdown'])my=1;if(keys['a'])mx=-1;if(keys['d'])mx=1;
     if(keys['arrowleft'])player.yaw+=1.8*dt;if(keys['arrowright'])player.yaw-=1.8*dt;
@@ -998,6 +1003,7 @@ function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta()
       if(!blocked(player.x+vx,player.z))player.x+=vx;if(!blocked(player.x,player.z+vz))player.z+=vz;bob+=dt*9*mag;}}
   camera.position.set(player.x,1.62+Math.sin(bob)*0.035,player.z);camera.rotation.set(player.pitch,player.yaw,0);
   tmp.set(Math.cos(player.yaw)*0.25-Math.sin(player.yaw)*0.3,-0.35,-Math.sin(player.yaw)*0.25-Math.cos(player.yaw)*0.3);lantern.position.copy(camera.position).add(tmp);
+  eye.copy(camera.position);}
   lantern.intensity=3.0+Math.sin(t*9)*0.15+Math.sin(t*23)*0.08;
   lightT-=dt;if(lightT<=0){lightT=0.25;assignLights();}
   for(let i=0;i<litMats.length;i++)litMats[i].color.setScalar(litBase[i]*(0.88+0.08*Math.sin(t*6+litPhase[i])+0.05*Math.sin(t*13.7+litPhase[i]*2)));
@@ -1011,18 +1017,148 @@ function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta()
   for(const it of items){const a=it.active();it.spark.visible=a;if(a){const s=0.55+0.25*Math.sin(t*4+it.x);it.spark.scale.set(s,s,1);}}
   if(locket.visible)locket.rotation.y+=dt*0.6;
   for(const p of puffs)p.s.position.x=p.x+Math.sin(t*0.05+p.ph)*p.a;
-  moon.position.copy(camera.position).add(MOON_OFF);moonDisc.position.copy(moon.position);
+  moon.position.copy(eye).add(MOON_OFF);moonDisc.position.copy(moon.position);
   if(pubGain){const d=Math.hypot(player.x-pubCenter.x,player.z-pubCenter.z);const inside=player.x>5.8&&player.x<13.2&&player.z>4.3&&player.z<15.7;pubGain.gain.setTargetAtTime(inside?0.55:Math.pow(Math.max(0,1-d/24),1.6)*0.4,AC.currentTime,0.3);}
   if(active){const nt=findTarget();if((nt&&nt.label)!==(target&&target.label)){$('act').textContent=nt?nt.label:'';}target=nt;$('act').hidden=!nt;}else $('act').hidden=true;
   mapT-=dt;if(mapT<=0&&playing){mapT=0.1;drawMap();}
   saveT-=dt;if(saveT<=0&&playing){saveT=3;save();}
   renderer.render(scene,camera);}
 
+/* ---------- WebXR: Quest / VR headsets ---------- */
+// The DOM stays the source of truth for dialogue, notebook and end screen; in VR
+// the visible section is mirrored onto a canvas panel and its buttons are clicked.
+renderer.xr.enabled=true;
+const rig=new Group();scene.add(rig);rig.add(camera);
+const eye=new Vector3();
+let inVR=false,vrAlign=false,rigY=0,snapLatch=false,selLatch=false;
+// Checked in the background: isSessionSupported can take long (or never settle) without a headset.
+let xrSupported=false;
+const headL=new Vector3(),headQ=new THREE.Quaternion(),fwd=new Vector3(),vtmp=new Vector3(),vdir=new Vector3(),vray=new THREE.Raycaster();
+
+function lanternModel(){const g=new Group();const dark=new MeshLambertMaterial({color:0x1a1612});
+  const glass=new Mesh(new BoxGeometry(0.05,0.07,0.05),new MeshBasicMaterial({color:0xffc27a,fog:false}));glass.position.y=-0.11;g.add(glass);
+  for(const[x,z]of[[1,1],[1,-1],[-1,1],[-1,-1]]){const p=new Mesh(new BoxGeometry(0.008,0.085,0.008),dark);p.position.set(x*0.029,-0.11,z*0.029);g.add(p);}
+  const top=new Mesh(new ConeGeometry(0.045,0.035,4),dark);top.position.y=-0.058;top.rotation.y=Math.PI/4;g.add(top);
+  const base=new Mesh(new BoxGeometry(0.065,0.012,0.065),dark);base.position.y=-0.15;g.add(base);
+  const handle=new Mesh(new TorusGeometry(0.022,0.004,6,12,Math.PI),dark);handle.position.y=-0.04;g.add(handle);return g;}
+function gloveModel(){const m=new Mesh(new BoxGeometry(0.05,0.03,0.09),new MeshLambertMaterial({color:0x2a2018}));m.position.z=0.02;return m;}
+
+function makePanel(w,h,cw,ch,order){const[c,g]=makeCanvas(cw,ch);const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
+  const m=new Mesh(new PlaneGeometry(w,h),new MeshBasicMaterial({map:tex,transparent:true,fog:false,toneMapped:false,depthTest:false,depthWrite:false}));
+  m.renderOrder=order;m.visible=false;m.frustumCulled=false;return{m,c,g,tex,key:'',w:cw,h:ch};}
+const mainP=makePanel(1.1,1.1,1024,1024,990);scene.add(mainP.m);
+const hintP=makePanel(0.9,0.14,1024,160,995);rig.add(hintP.m);
+const wrist=makePanel(0.22,0.1,704,320,994);wrist.m.position.set(0,0.07,0.03);wrist.m.rotation.x=-0.7;wrist.m.visible=true;
+
+const hands={left:null,right:null};
+for(let i=0;i<2;i++){const c=renderer.xr.getController(i),g=renderer.xr.getControllerGrip(i);rig.add(c);rig.add(g);
+  const line=new THREE.Line(new BufferGeometry().setFromPoints([new Vector3(),new Vector3(0,0,-1)]),new THREE.LineBasicMaterial({color:0xe6b25f,transparent:true,opacity:0.55,fog:false}));
+  line.scale.z=1.2;c.add(line);
+  const H={ray:c,grip:g,line,src:null,prev:[],hand:null};
+  c.addEventListener('connected',e=>{H.src=e.data;H.hand=e.data.handedness==='left'?'left':'right';hands[H.hand]=H;
+    g.clear();g.add(H.hand==='left'?lanternModel():gloveModel());if(H.hand==='left')g.add(wrist.m);});
+  c.addEventListener('disconnected',()=>{if(H.hand&&hands[H.hand]===H)hands[H.hand]=null;H.src=null;});}
+function btnEdge(H,i){if(!H||!H.src||!H.src.gamepad)return false;const b=H.src.gamepad.buttons[i];const p=!!(b&&b.pressed);const was=!!H.prev[i];H.prev[i]=p;return p&&!was;}
+function axes(H){const a=H&&H.src&&H.src.gamepad?H.src.gamepad.axes:null;if(!a)return[0,0];return a.length>=4?[a[2],a[3]]:[a[0]||0,a[1]||0];}
+
+function wrapLines(g,text,maxW){const out=[];for(const para of String(text).split('\n')){if(!para.trim()){out.push('');continue;}let line='';
+  for(const w of para.split(/\s+/)){const t=line?line+' '+w:w;if(g.measureText(t).width>maxW&&line){out.push(line);line=w;}else line=t;}out.push(line);}return out;}
+function rrect(g,x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();}
+const FONT_D='"IM Fell English SC", Georgia, serif',FONT_B='Spectral, Georgia, serif';
+const STY={H1:['56px '+FONT_D,'#e6b25f',64,18],H2:['46px '+FONT_D,'#e6b25f',54,6],H3:['34px '+FONT_D,'#e6b25f',44,6],P:['29px '+FONT_B,'#e9e1cf',40,16],
+  DT:['28px '+FONT_D,'#e6b25f',36,0],DD:['29px '+FONT_B,'#e9e1cf',38,10],SPAN:['italic 26px '+FONT_B,'#aab3ae',34,14]};
+let mainSec=null,sel=0,scroll=0;
+function mainEls(sec){return[...sec.querySelectorAll('h1,h2,h3,p,dt,dd,.role,button')].filter(e=>!e.closest('[hidden]')&&!e.classList.contains('kbd')&&e.textContent.trim());}
+function drawMain(sec,els,hover){const P=mainP,g=P.g,W=P.w,Hh=P.h;const btnEls=els.filter(e=>e.tagName==='BUTTON'),blocks=els.filter(e=>e.tagName!=='BUTTON');
+  const bh=66,bg=12,bArea=btnEls.length*(bh+bg)+28,top=40,bottom=Hh-bArea,pad=56;
+  g.clearRect(0,0,W,Hh);rrect(g,4,4,W-8,Hh-8,18);g.fillStyle='rgba(10,12,15,0.95)';g.fill();g.lineWidth=3;g.strokeStyle='rgba(230,178,95,0.55)';g.stroke();
+  g.save();g.beginPath();g.rect(0,top-6,W,bottom-top+6);g.clip();let y=top-scroll;
+  for(const e of blocks){const s=STY[e.tagName]||STY.P;g.font=s[0];g.fillStyle=e.classList.contains('missing')?'#7d8580':s[1];g.textBaseline='top';
+    for(const ln of wrapLines(g,e.textContent.trim(),W-pad*2)){g.fillText(ln,pad,y);y+=s[2];}y+=s[3];}
+  g.restore();const contentH=y+scroll-top;P.maxScroll=Math.max(0,contentH-(bottom-top));
+  if(P.maxScroll>0){const th=(bottom-top)*(bottom-top)/contentH;g.fillStyle='rgba(230,178,95,0.5)';g.fillRect(W-22,top+(bottom-top-th)*(scroll/P.maxScroll),6,th);
+    g.font='italic 22px '+FONT_B;g.fillStyle='#aab3ae';g.textBaseline='bottom';g.fillText('linkerstick: scrollen',pad,bottom+4);}
+  P.btns=[];let by=bottom+20;g.textBaseline='middle';
+  btnEls.forEach((el,i)=>{const on=i===(hover>=0?hover:sel);rrect(g,pad,by,W-pad*2,bh,6);g.fillStyle=on?'#e6b25f':'rgba(230,178,95,0.08)';g.fill();g.strokeStyle='rgba(230,178,95,0.6)';g.lineWidth=2;g.stroke();
+    g.font='30px '+FONT_B;g.fillStyle=on?'#1a1108':'#e9e1cf';let txt=el.textContent.trim();while(g.measureText(txt).width>W-pad*2-40&&txt.length>4)txt=txt.slice(0,-2);
+    g.fillText(txt,pad+20,by+bh/2+2);P.btns.push({el,x:pad,y:by,w:W-pad*2,h:bh});by+=bh+bg;});
+  P.tex.needsUpdate=true;}
+function drawHint(text){const P=hintP,g=P.g;if(P.key===text)return;P.key=text;g.clearRect(0,0,P.w,P.h);if(!text){P.m.visible=false;return;}
+  g.font='34px '+FONT_B;const lines=wrapLines(g,text,P.w-80).slice(0,2);const h=lines.length*44+30;
+  rrect(g,4,(P.h-h)/2,P.w-8,h,12);g.fillStyle='rgba(10,12,15,0.88)';g.fill();g.strokeStyle='rgba(230,178,95,0.5)';g.lineWidth=2;g.stroke();
+  g.fillStyle='#f3e6c4';g.textBaseline='middle';g.textAlign='center';lines.forEach((l,i)=>g.fillText(l,P.w/2,P.h/2+(i-(lines.length-1)/2)*44));g.textAlign='left';P.tex.needsUpdate=true;P.m.visible=true;}
+function drawWrist(){const P=wrist,g=P.g;const key=$('objT').textContent+'|'+$('objX').textContent+'|'+S.clues.length;if(P.key===key)return;P.key=key;
+  g.clearRect(0,0,P.w,P.h);rrect(g,4,4,P.w-8,P.h-8,14);g.fillStyle='rgba(10,12,15,0.9)';g.fill();g.strokeStyle='rgba(230,178,95,0.5)';g.lineWidth=2;g.stroke();
+  g.textBaseline='top';g.font='30px '+FONT_D;g.fillStyle='#e6b25f';g.fillText($('objT').textContent,24,18);
+  g.font='24px '+FONT_B;g.fillStyle='#e9e1cf';wrapLines(g,$('objX').textContent,P.w-48).slice(0,5).forEach((l,i)=>g.fillText(l,24,60+i*32));
+  g.font='italic 21px '+FONT_B;g.fillStyle='#aab3ae';g.fillText(`Aanwijzingen ${S.clues.length}/${CLUE_ORDER.length} · B of Y: notities`,24,P.h-38);P.tex.needsUpdate=true;}
+
+function snapTurn(a){const r0=rig.rotation.y,r1=r0+a;const ex=rig.position.x+headL.x*Math.cos(r0)+headL.z*Math.sin(r0),ez=rig.position.z-headL.x*Math.sin(r0)+headL.z*Math.cos(r0);
+  rig.rotation.y=r1;rig.position.x=ex-(headL.x*Math.cos(r1)+headL.z*Math.sin(r1));rig.position.z=ez-(-headL.x*Math.sin(r1)+headL.z*Math.cos(r1));rig.updateMatrixWorld(true);}
+function placeMain(){const yaw=player.yaw;mainP.m.position.set(eye.x-Math.sin(yaw)*1.25,eye.y-0.08,eye.z-Math.cos(yaw)*1.25);mainP.m.lookAt(eye.x,eye.y-0.08,eye.z);mainP.m.updateMatrixWorld(true);}
+function rayHit(H){if(!H||!H.src)return null;H.ray.updateMatrixWorld(true);vtmp.setFromMatrixPosition(H.ray.matrixWorld);vdir.set(0,0,-1).transformDirection(H.ray.matrixWorld);
+  vray.set(vtmp,vdir);return vray.intersectObject(mainP.m,false)[0]||null;}
+function vrUpdate(dt,xrFrame,active){
+  const ref=renderer.xr.getReferenceSpace();const pose=xrFrame&&ref?xrFrame.getViewerPose(ref):null;if(!pose)return;
+  const p=pose.transform.position,o=pose.transform.orientation;headL.set(p.x,p.y,p.z);headQ.set(o.x,o.y,o.z,o.w);
+  fwd.set(0,0,-1).applyQuaternion(headQ);const yawL=Math.atan2(-fwd.x,-fwd.z);
+  if(vrAlign){const r=player.yaw-yawL;rig.rotation.set(0,r,0);rig.position.set(player.x-(headL.x*Math.cos(r)+headL.z*Math.sin(r)),rigY,player.z-(-headL.x*Math.sin(r)+headL.z*Math.cos(r)));vrAlign=false;}
+  rig.updateMatrixWorld(true);eye.copy(headL).applyMatrix4(rig.matrixWorld);
+  // Walking around physically: the head may not pass through walls, so the world is pushed back instead.
+  if(blocked(eye.x,eye.z)){rig.position.x+=player.x-eye.x;rig.position.z+=player.z-eye.z;eye.x=player.x;eye.z=player.z;}else{player.x=eye.x;player.z=eye.z;}
+  player.yaw=yawL+rig.rotation.y;player.pitch=0;
+  const L=hands.left,Rh=hands.right;
+  const tr=btnEdge(Rh,0),tl=btnEdge(L,0),a=btnEdge(Rh,4),x=btnEdge(L,4),b=btnEdge(Rh,5),y=btnEdge(L,5);
+  const go=tr||tl||a||x,back=b||y;const[lx,ly]=axes(L),[rx,ry]=axes(Rh);
+  const sec=['dialog','book','end'].map($).find(s=>!s.hidden);
+  if(sec){
+    if(mainSec!==sec.id){mainSec=sec.id;sel=0;scroll=0;mainP.key='';placeMain();}
+    const els=mainEls(sec),btnN=els.filter(e=>e.tagName==='BUTTON').length;
+    if(Math.abs(ly)>0.2&&mainP.maxScroll>0)scroll=Math.max(0,Math.min(mainP.maxScroll,scroll+ly*700*dt));
+    if(!selLatch&&Math.abs(ry)>0.65&&btnN){sel=(sel+(ry>0?1:-1)+btnN)%btnN;selLatch=true;}if(Math.abs(ry)<0.3)selLatch=false;
+    let hover=-1;
+    for(const H of[Rh,L]){const hit=rayHit(H);if(H)H.line.scale.z=hit?hit.distance:1.2;if(hit&&hover<0&&hit.uv&&mainP.btns){const px=hit.uv.x*mainP.w,py=(1-hit.uv.y)*mainP.h;
+      const i=mainP.btns.findIndex(q=>px>=q.x&&px<=q.x+q.w&&py>=q.y&&py<=q.y+q.h);if(i>=0)hover=i;}}
+    if(hover>=0)sel=hover;
+    if(sel>=btnN)sel=0;
+    const content=sec.id+'|'+els.map(e=>e.textContent).join('|');
+    if(mainP.content!==content){if(mainP.content)scroll=0;if(hover<0)sel=0;mainP.content=content;mainP.key='';}
+    const key=content+'|'+sel+'|'+Math.round(scroll);
+    if(key!==mainP.key){mainP.key=key;drawMain(sec,els,hover);}
+    mainP.m.visible=true;
+    if(go&&mainP.btns&&mainP.btns[sel]){mainP.btns[sel].el.click();}
+    else if(back){if(sec.id==='book')$('book').hidden=true;else if(sec.id==='dialog')closeDialog();else $('btnWander').click();}
+  }else{
+    mainSec=null;mainP.content='';mainP.m.visible=false;for(const H of[Rh,L])if(H)H.line.scale.z=0.6;
+    if(active){const mag=Math.min(1,Math.hypot(lx,ly));
+      if(mag>0.15){const yw=player.yaw,f=[-Math.sin(yw),-Math.cos(yw)],r=[Math.cos(yw),-Math.sin(yw)];let vx=f[0]*(-ly)+r[0]*lx,vz=f[1]*(-ly)+r[1]*lx;const vl=Math.hypot(vx,vz)||1;
+        vx=vx/vl*2.6*mag*dt;vz=vz/vl*2.6*mag*dt;if(!blocked(player.x+vx,player.z)){rig.position.x+=vx;player.x+=vx;}if(!blocked(player.x,player.z+vz)){rig.position.z+=vz;player.z+=vz;}}
+      if(!snapLatch&&Math.abs(rx)>0.7){snapTurn(rx>0?-Math.PI/6:Math.PI/6);snapLatch=true;}if(Math.abs(rx)<0.3)snapLatch=false;
+      if(go)doInteract();else if(back)openBook();}
+  }
+  const tv=$('toast'),act=$('act');
+  drawHint(sec?'':(!tv.hidden&&tv.textContent)?tv.textContent:(!act.hidden&&act.textContent)?'Trekker of A · '+act.textContent:'');
+  if(hintP.m.visible){hintP.m.position.set(0,-0.42,-1.4).applyQuaternion(headQ).add(headL);hintP.m.quaternion.copy(headQ);}
+  drawWrist();
+  if(L&&L.src){L.grip.updateMatrixWorld(true);lantern.position.setFromMatrixPosition(L.grip.matrixWorld);lantern.position.y-=0.12;}
+  else lantern.position.set(eye.x-Math.sin(player.yaw)*0.3,eye.y-0.35,eye.z-Math.cos(player.yaw)*0.3);}
+async function enterVR(){if(inVR||!xrSupported)return;startAudio();if(AC&&AC.state==='suspended')AC.resume();
+  try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});
+    const floor=!s.enabledFeatures||s.enabledFeatures.includes('local-floor');rigY=floor?0:1.6;
+    renderer.xr.setReferenceSpaceType(floor?'local-floor':'local');renderer.xr.setFramebufferScaleFactor(0.85);await renderer.xr.setSession(s);}
+  catch(e){console.warn(e);toast('VR starten lukte niet.');}}
+renderer.xr.addEventListener('sessionstart',()=>{inVR=true;document.documentElement.dataset.xr='on';vrAlign=true;mainSec=null;hintP.key='?';wrist.key='';try{renderer.xr.setFoveation(1);}catch(e){}
+  if(!playing)begin();$('start').hidden=true;$('touchHint').hidden=true;});
+renderer.xr.addEventListener('sessionend',()=>{inVR=false;document.documentElement.dataset.xr='off';mainP.m.visible=false;hintP.m.visible=false;rig.position.set(0,0,0);rig.rotation.set(0,0,0);rig.updateMatrixWorld(true);player.pitch=0;onResize();});
+navigator.xr?.isSessionSupported('immersive-vr').then(ok=>{xrSupported=!!ok;if(ok){$('btnVR').hidden=false;$('vrBtn').hidden=false;$('vrHelp').hidden=false;}}).catch(()=>{});
+$('btnVR').addEventListener('click',()=>{if(!playing)begin();enterVR();});
+$('vrBtn').addEventListener('click',enterVR);
+
 /* ---------- boot ---------- */
 function boot(data){const d=(data&&data.S)?data:loadSave();
   if(d&&d.S){S=Object.assign(freshState(),d.S);S.q=Object.assign(freshState().q,d.S.q||{});if(d.player)Object.assign(player,d.player);
     if(blocked(player.x,player.z))Object.assign(player,START);$('btnStart').textContent='Verder spelen';$('btnNew').hidden=false;}
-  applyState();$('btnStart').disabled=false;$('loading').hidden=true;frame();}
+  applyState();$('btnStart').disabled=false;$('loading').hidden=true;renderer.setAnimationLoop(frame);}
 function begin(){$('start').hidden=true;$('hud').hidden=false;playing=true;startAudio();if(AC&&AC.state==='suspended')AC.resume();
   if(matchMedia('(pointer:coarse)').matches)$('touchHint').hidden=false;
   try{navigator.wakeLock?.request('screen').catch(()=>{});}catch(e){}

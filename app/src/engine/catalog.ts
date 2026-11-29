@@ -61,7 +61,7 @@ export const games: Game[] = [
   {
     id: "mist-whitechapel", route: "/mist-whitechapel", title: "Mist over Whitechapel", description: "Los een moord op in de mistige straten van Londen, 1888", icon: { emoji: "🕯️" },
     embed: {
-      src: "/assets/mist-whitechapel/index.html", layout: "fit", frameClass: "mist-whitechapel-frame", allow: "fullscreen; screen-wake-lock; autoplay",
+      src: "/assets/mist-whitechapel/index.html", layout: "fit", frameClass: "mist-whitechapel-frame", allow: "fullscreen; xr-spatial-tracking; screen-wake-lock; autoplay",
       back: { message: "mist:back", target: "/" }
     }
   }

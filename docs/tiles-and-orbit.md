@@ -50,22 +50,50 @@ entry with `embed`, and add a rewrite of its route to `/play/index.html`.
 
 Added on November 29, 2026 at the user's request: a dark first-person murder
 mystery for phones (Victorian London, fog, gas lamps, a church with a
-graveyard, a busy pub, NPCs with tasks that yield clues). The source of truth
-is `2026-11 Mist over Whitechapel/index.html` in the Experiments repo; the copy
-in `app/public/assets/mist-whitechapel/index.html` adds a doctype and two
-"Terug naar start" links (title screen and notebook). Embedded they post
-`mist:back` (fixed target `/`); standalone they are plain links to `/`.
+graveyard, a busy pub, NPCs with tasks that yield clues). It started in the
+Experiments repo, but `app/public/assets/mist-whitechapel/index.html` here is
+now the leading version: change the game in this repo.
 
 - One HTML file, three.js r160 as an ES module from jsDelivr (needs network),
   procedural geometry and canvas textures, no other assets. Progress is kept in
   `localStorage` (`mist-whitechapel-v1`). UI strings are Dutch, like the game.
+- "Terug naar start" links on the title screen and in the notebook post
+  `mist:back` when embedded (fixed target `/`); standalone they are plain links.
 - The catalog entry uses `layout: "fit"`; `.mist-whitechapel-frame-fit` in
   `play.css` covers the whole viewport (including the version footer) and the
-  frame is granted `fullscreen; screen-wake-lock; autoplay`. On touch devices
-  the game requests fullscreen when the player taps "Begin" and has its own
-  fullscreen toggle; iPhone Safari has no element fullscreen, so the game shows
-  a hint to add it to the home screen instead.
-- When updating the game, copy the source again and re-apply the home links.
+  frame is granted `fullscreen; xr-spatial-tracking; screen-wake-lock; autoplay`.
+  On touch devices the game requests fullscreen when the player taps "Begin" and
+  has its own fullscreen toggle; iPhone Safari has no element fullscreen, so the
+  game shows a hint to add it to the home screen instead.
+
+### VR (Quest 2), added November 29, 2026
+
+When `navigator.xr.isSessionSupported('immersive-vr')` is true, the title
+screen shows "Speel in VR" and the HUD a "VR" chip. The session requests
+`local-floor` (falls back to `local` with a 1.6 m rig height); the frame loop
+runs through `renderer.setAnimationLoop`, with foveation 1 and framebuffer
+scale 0.85 for the Quest 2.
+
+- The camera sits in a `rig` group. The head pose is read from the current
+  `XRFrame` (no one-frame lag); on session start or a new game the rig is
+  rotated and moved so the head lands on the saved player position and yaw.
+  `player.x/z/yaw` follow the head, so interaction, the minimap and saving work
+  unchanged. A head that walks physically into a wall pushes the rig back.
+- Controls: left stick walks (2.6 m/s, head-relative), right stick snap-turns
+  30 degrees around the head, trigger or A/X interacts and chooses, B/Y opens
+  the notebook or goes back. The left controller carries the lantern (model and
+  point light) and a wrist panel with the objective and clue count.
+- UI: the DOM stays the source of truth. The visible `#dialog`, `#book` or
+  `#end` section is mirrored onto a world-fixed canvas panel placed 1.25 m in
+  front of the player when it opens; its buttons are the DOM buttons (clicked
+  through controller rays or right stick plus trigger), the left stick scrolls
+  long text. Toasts and the interaction prompt appear on a head-locked hint
+  panel. `document.documentElement.dataset.xr` is `on` during a session.
+- Tested in headless Chromium with a fake WebXR device (enter VR, walking, snap
+  turn, notebook open/close, stereo render without errors) and loaded in the
+  physical Quest 2 browser via `adb reverse` (VR supported, no console errors).
+  Entering VR on the headset needs the wearer to accept the browser's VR
+  permission prompt, so in-headset play was not verified by the agent.
 
 ## Marble Race
 
