@@ -369,7 +369,7 @@ function mergeParts(P){let n=0;const gs=P.map(([geo,m,col])=>{const g=geo.index?
 
 /* ---------- collision ---------- */
 const WALK=[
-  [-5.5,5.5,-40.5,51],   // Fenwick Lane
+  [-5.5,5.5,-42,51],     // Fenwick Lane (overlaps the churchyard square by 2 m: inWalk needs the whole player radius inside one rectangle)
   [-35,35,-4,4],         // Hanbury Row
   [-30,30,-74,-40],      // churchyard square
   [5.8,13.2,4.3,15.7],   // pub interior
