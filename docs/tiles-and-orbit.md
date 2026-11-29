@@ -57,6 +57,14 @@ now the leading version: change the game in this repo.
 - One HTML file, three.js r160 as an ES module from jsDelivr (needs network),
   procedural geometry and canvas textures, no other assets. Progress is kept in
   `localStorage` (`mist-whitechapel-v1`). UI strings are Dutch, like the game.
+- People (reworked November 29, 2026 on request "realistischer"): `personGeo`
+  builds lathe-turned coats, skirts and bodices, jointed limbs (`limb()`),
+  hands, shoes, shirt front, lapels and buttons as one merged vertex-colour
+  body; `headGeo` builds the head (nose, ears, eyes with iris, brows, mouth,
+  hair, optional beard or moustache, hat) as a separate child mesh. Heads turn
+  toward the player within 6 m (clamped to about 60 degrees) while bodies
+  turn slowly; looks are in `NPC_DEFS[...].look` (`beard`, `short`, `shawl`,
+  `armsPose: 'crossed'`, `skirtCol`, `eyes`, `lips`, ...).
 - "Terug naar start" links on the title screen and in the notebook post
   `mist:back` when embedded (fixed target `/`); standalone they are plain links.
 - The catalog entry uses `layout: "fit"`; `.mist-whitechapel-frame-fit` in
