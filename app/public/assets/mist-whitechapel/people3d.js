@@ -19,20 +19,31 @@ export async function loadPeopleKit(base) {
 }
 
 // --- base body: mark which vertices stay visible (head, neck, hands) ---
-const KEEP_BONES = /^(Head|neck_01|hand_[lr]|(index|middle|ring|pinky|thumb)_0\d(_leaf)?_[lr])$/;
+const HAND_BONES = /^(hand_[lr]|(index|middle|ring|pinky|thumb)_0\d(_leaf)?_[lr])$/;
+const NECK_CUT = 0.03;   // metres above the neck_01 joint; the collar reaches higher
 function prepBase(gltf) {
   let body = null, eyes = null, brows = null;
   gltf.scene.traverse(o => { if (o.isSkinnedMesh) { const n = o.material.name; if (n.startsWith('MI_Superhero')) body = o; else if (n === 'MI_Eyes') eyes = o; else brows = o; } });
-  const bones = body.skeleton.bones, keepIdx = new Set(bones.map((b, i) => KEEP_BONES.test(b.name) ? i : -1).filter(i => i >= 0));
-  const geo = body.geometry, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight, keep = new Float32Array(si.count);
-  const C = (at, v, j) => j === 0 ? at.getX(v) : j === 1 ? at.getY(v) : j === 2 ? at.getZ(v) : at.getW(v);
-  for (let v = 0; v < si.count; v++) { let k = 0; for (let j = 0; j < 4; j++) if (keepIdx.has(C(si, v, j))) k += C(sw, v, j); keep[v] = k; }
-  geo.setAttribute('aKeep', new THREE.BufferAttribute(keep, 1));
-  // drop the hidden triangles entirely (about 80% of the body), the shader trims the edges
-  if (geo.index) { const ix = geo.index, kept = []; for (let i = 0; i < ix.count; i += 3) { const a = ix.getX(i), b = ix.getX(i + 1), c = ix.getX(i + 2); if (Math.max(keep[a], keep[b], keep[c]) >= 0.5) kept.push(a, b, c); } geo.setIndex(kept); }
+  const bones = body.skeleton.bones;
   // bind-pose bone positions in the body's bind space
   const bind = {}, inv = new Matrix4();
   bones.forEach((b, i) => { inv.copy(body.skeleton.boneInverses[i]).invert(); bind[b.name] = new Vector3().setFromMatrixPosition(inv); });
+  // Visible parts: the head and upper neck above a level cut (hidden under the collar), and the hands.
+  // aKeep is linear in height near the cut, so the 0.5 contour is a clean plane instead of a ragged weight edge.
+  gltf.scene.updateMatrixWorld(true);
+  const nk = bind.neck_01.clone().applyMatrix4(new Matrix4().copy(body.matrixWorld).invert()), cutY = nk.y + NECK_CUT;
+  const handIdx = new Set(bones.map((b, i) => HAND_BONES.test(b.name) ? i : -1).filter(i => i >= 0));
+  const headIdx = new Set(bones.map((b, i) => /^(Head|neck_01)$/.test(b.name) ? i : -1).filter(i => i >= 0));
+  const geo = body.geometry, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight, P = geo.attributes.position, keep = new Float32Array(si.count);
+  const C = (at, v, j) => j === 0 ? at.getX(v) : j === 1 ? at.getY(v) : j === 2 ? at.getZ(v) : at.getW(v);
+  for (let v = 0; v < si.count; v++) { let h = 0, hn = 0; for (let j = 0; j < 4; j++) { const bi = C(si, v, j), w = C(sw, v, j); if (handIdx.has(bi)) h += w; if (headIdx.has(bi)) hn += w; }
+    // trapezius and the back of the neck rise above the cut on these bodies: trim sides and back too
+    const y = P.getY(v), behind = P.getZ(v) < nk.z + 0.03, side = y < nk.y + 0.12 && behind ? Math.max(0, Math.hypot(P.getX(v) - nk.x, P.getZ(v) - nk.z) - 0.055) * 300 : 0;
+    // skin that belongs to the shoulders (little head/neck weight) is never shown
+    const up = Math.max(-5, Math.min(5, (y - cutY) * 25 + 0.5 - side - (y < nk.y + 0.14 ? Math.max(0, 0.6 - hn) * 6 : 0))); keep[v] = h > 0.5 ? Math.max(h, up) : up; }
+  geo.setAttribute('aKeep', new THREE.BufferAttribute(keep, 1));
+  // drop the hidden triangles entirely (about 80% of the body), the shader trims the edges
+  if (geo.index) { const ix = geo.index, kept = []; for (let i = 0; i < ix.count; i += 3) { const a = ix.getX(i), b = ix.getX(i + 1), c = ix.getX(i + 2); if (Math.max(keep[a], keep[b], keep[c]) >= 0.5) kept.push(a, b, c); } geo.setIndex(kept); }
   return { gltf, bodyName: body.name, bind, boneNames: bones.map(b => b.name) };
 }
 function prepHair(gltf) {
@@ -153,10 +164,14 @@ function dress(cb, B, L) {
   if (!L.skirt) {
     const fz = cz + 0.155;
     for (let i = 0; i < 3; i++) { const b = new THREE.SphereGeometry(0.011, 6, 4); b.translate(L.belt ? 0 : -0.075, waistY - 0.06 + i * 0.09, fz + 0.005); cb.add(b, L.belt ? 0xb8b8b8 : 0x0a0908, torsoC); }
-    const collar = new THREE.CylinderGeometry(0.058, 0.062, 0.05, 14, 1, true); collar.translate(N.x, neckY + 0.005, N.z + 0.01); cb.add(collar, L.belt ? coat : shirt, ['neck_01', 'spine_03']);
+    const collar = new THREE.CylinderGeometry(0.068, 0.074, 0.13, 20, 1, true); collar.translate(N.x, N.y + 0.045, N.z + 0.004); cb.add(collar, L.belt ? coat : shirt, ['neck_01', 'spine_03']);
     if (L.belt) { const belt = rings([[waistY - 0.03, shW * 0.76, 0.145, cz], [waistY + 0.02, shW * 0.76, 0.145, cz]]); cb.add(belt, 0x0a0a0a, torsoC); }
   }
+  // women: a high standing collar in the dress colour (also hides the cut neck)
+  if (L.skirt) { const sc = new THREE.CylinderGeometry(0.066, 0.072, 0.12, 20, 1, true); sc.translate(N.x, N.y + 0.04, N.z + 0.004); cb.add(sc, shade(coat, 0.92), ['neck_01', 'spine_03']); }
   if (L.shawl) cb.add(rings([[chestY - 0.1, shW * 0.86, 0.17, cz], [chestY, shW * 0.96, 0.172, cz], [shY, shW * 1.0, 0.15, cz], [neckY - 0.01, 0.085, 0.08, cz]]), L.shawl, torsoC);
+  // shoulder caps: half clavicle, half upper arm, they cover the seam between coat and sleeve
+  for (const s of ['l', 'r']) { const ua = B['upperarm_' + s], cl = B['clavicle_' + s], c = ua.clone().lerp(cl, 0.22).add(new Vector3(0, 0.012, 0)); const g = new THREE.SphereGeometry(1, 16, 12); g.scale(0.08, 0.07, 0.078); g.translate(c.x, c.y, c.z); cb.add(g, coat, ['clavicle_' + s, 'upperarm_' + s, 'spine_03']); }
   // sleeves
   for (const s of ['l', 'r']) {
     const ua = B['upperarm_' + s], la = B['lowerarm_' + s], h = B['hand_' + s];
