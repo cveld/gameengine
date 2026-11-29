@@ -160,7 +160,7 @@ button:focus-visible{outline:2px solid var(--gas);outline-offset:2px}
       <li><b>Gouden knop</b></li><li>praten, oppakken, aansteken</li>
       <li><b>! en ?</b></li><li>iemand heeft iets voor je of wacht op je</li>
     </ul>
-    <p class="kbd" id="vrHelp" hidden>In VR: linkerstick lopen, rechterstick draaien, trekker of A praten en kiezen, B of Y notities en terug. Je lantaarn zit in je linkerhand.</p>
+    <p class="kbd" id="vrHelp" hidden>In VR met controllers: linkerstick lopen, rechterstick draaien, trekker of A praten en kiezen, B of Y notities. Met je handen: knijp links om te lopen (wijs de richting), knijp rechts om te praten, en wijs naar het kaartje boven je linkerhand om te draaien of je notities te openen.</p>
     <p class="kbd">Op een computer: WASD of pijltjes, slepen met de muis, E om te praten, N voor je notities.</p>
     <div class="title-actions">
       <button id="btnStart" class="btn-gas" type="button" disabled>Begin</button>
@@ -1056,12 +1056,21 @@ const hands={left:null,right:null};
 for(let i=0;i<2;i++){const c=renderer.xr.getController(i),g=renderer.xr.getControllerGrip(i);rig.add(c);rig.add(g);
   const line=new THREE.Line(new BufferGeometry().setFromPoints([new Vector3(),new Vector3(0,0,-1)]),new THREE.LineBasicMaterial({color:0xe6b25f,transparent:true,opacity:0.55,fog:false}));
   line.scale.z=1.2;c.add(line);
-  const H={ray:c,grip:g,line,src:null,prev:[],hand:null};
+  const H={ray:c,grip:g,line,src:null,prev:[],hand:null,index:i};
   c.addEventListener('connected',e=>{H.src=e.data;H.hand=e.data.handedness==='left'?'left':'right';hands[H.hand]=H;
-    g.clear();if(H.hand==='right')g.add(gloveModel());});
-  c.addEventListener('disconnected',()=>{if(H.hand&&hands[H.hand]===H)hands[H.hand]=null;H.src=null;});}
-function btnEdge(H,i){if(!H||!H.src||!H.src.gamepad)return false;const b=H.src.gamepad.buttons[i];const p=!!(b&&b.pressed);const was=!!H.prev[i];H.prev[i]=p;return p&&!was;}
-function axes(H){const a=H&&H.src&&H.src.gamepad?H.src.gamepad.axes:null;if(!a)return[0,0];
+    g.clear();if(H.hand==='right'&&!e.data.hand)g.add(gloveModel());});
+  c.addEventListener('selectstart',()=>{if(H.src&&H.src.hand){H.pinch=true;H.pinchEdge=true;}});
+  c.addEventListener('selectend',()=>{H.pinch=false;});
+  c.addEventListener('disconnected',()=>{if(H.hand&&hands[H.hand]===H)hands[H.hand]=null;H.src=null;H.pinch=false;});}
+const pinchEdge=H=>{if(!H)return false;const e=!!H.pinchEdge;H.pinchEdge=false;return e;};
+const isHand=H=>!!(H&&H.src&&H.src.hand);
+// Tracked hands: joints drawn as small spheres (one instanced mesh per hand).
+const jointMat=new MeshLambertMaterial({color:0xb08a6c,emissive:0x2a1c12});const jm4=new THREE.Matrix4(),jq=new THREE.Quaternion(),jp=new Vector3(),js=new Vector3();
+const handViz=[0,1].map(i=>{const hs=renderer.xr.getHand(i);rig.add(hs);const im=new THREE.InstancedMesh(new SphereGeometry(1,8,6),jointMat,25);im.count=0;im.frustumCulled=false;rig.add(im);return{hs,im};});
+function updateHandViz(){for(const{hs,im}of handViz){let n=0;for(const j of Object.values(hs.joints||{})){if(!j.visible||n>=25)continue;j.matrix.decompose(jp,jq,js);const r=(j.jointRadius||0.008)*1.1;js.set(r,r,r);jm4.compose(jp,jq,js);im.setMatrixAt(n++,jm4);}
+  im.count=n;im.instanceMatrix.needsUpdate=true;}}
+function btnEdge(H,i){if(!H||!H.src||!H.src.gamepad||H.src.hand)return false;const b=H.src.gamepad.buttons[i];const p=!!(b&&b.pressed);const was=!!H.prev[i];H.prev[i]=p;return p&&!was;}
+function axes(H){const a=H&&H.src&&H.src.gamepad&&!H.src.hand?H.src.gamepad.axes:null;if(!a)return[0,0];
   if(a.length>=4&&(Math.abs(a[2])+Math.abs(a[3])>0.01||Math.abs(a[0])+Math.abs(a[1])<0.01))return[a[2],a[3]];return[a[0]||0,a[1]||0];}
 
 function wrapLines(g,text,maxW){const out=[];for(const para of String(text).split('\n')){if(!para.trim()){out.push('');continue;}let line='';
@@ -1090,17 +1099,21 @@ function drawHint(text){const P=hintP,g=P.g;if(P.key===text)return;P.key=text;g.
   g.font='34px '+FONT_B;const lines=wrapLines(g,text,P.w-80).slice(0,2);const h=lines.length*44+30;
   rrect(g,4,(P.h-h)/2,P.w-8,h,12);g.fillStyle='rgba(10,12,15,0.88)';g.fill();g.strokeStyle='rgba(230,178,95,0.5)';g.lineWidth=2;g.stroke();
   g.fillStyle='#f3e6c4';g.textBaseline='middle';g.textAlign='center';lines.forEach((l,i)=>g.fillText(l,P.w/2,P.h/2+(i-(lines.length-1)/2)*44));g.textAlign='left';P.tex.needsUpdate=true;P.m.visible=true;}
-function drawWrist(){const P=wrist,g=P.g;const key=$('objT').textContent+'|'+$('objX').textContent+'|'+S.clues.length;if(P.key===key)return;P.key=key;
+const WRIST_BTNS=[{x:22,y:232,w:150,h:70,t:'↶ draai'},{x:186,y:232,w:332,h:70,t:'notities'},{x:532,y:232,w:150,h:70,t:'draai ↷'}];
+function drawWrist(hover){const P=wrist,g=P.g;const key=$('objT').textContent+'|'+$('objX').textContent+'|'+S.clues.length+'|'+hover;if(P.key===key)return;P.key=key;
   g.clearRect(0,0,P.w,P.h);rrect(g,4,4,P.w-8,P.h-8,14);g.fillStyle='rgba(10,12,15,0.9)';g.fill();g.strokeStyle='rgba(230,178,95,0.5)';g.lineWidth=2;g.stroke();
-  g.textBaseline='top';g.font='30px '+FONT_D;g.fillStyle='#e6b25f';g.fillText($('objT').textContent,24,18);
-  g.font='24px '+FONT_B;g.fillStyle='#e9e1cf';wrapLines(g,$('objX').textContent,P.w-48).slice(0,5).forEach((l,i)=>g.fillText(l,24,60+i*32));
-  g.font='italic 21px '+FONT_B;g.fillStyle='#aab3ae';g.fillText(`Aanwijzingen ${S.clues.length}/${CLUE_ORDER.length} · linkerstick: lopen · B/Y: notities`,24,P.h-38);P.tex.needsUpdate=true;}
+  g.textBaseline='top';g.font='30px '+FONT_D;g.fillStyle='#e6b25f';g.fillText($('objT').textContent,24,16);
+  g.font='25px '+FONT_B;g.fillStyle='#e9e1cf';wrapLines(g,$('objX').textContent,P.w-48).slice(0,5).forEach((l,i)=>g.fillText(l,24,56+i*33));
+  g.textBaseline='middle';g.textAlign='center';
+  WRIST_BTNS.forEach((q,i)=>{const on=i===hover;rrect(g,q.x,q.y,q.w,q.h,8);g.fillStyle=on?'#e6b25f':'rgba(230,178,95,0.12)';g.fill();g.strokeStyle='rgba(230,178,95,0.7)';g.stroke();
+    g.font=(i===1?'30px ':'28px ')+FONT_D;g.fillStyle=on?'#1a1108':'#f0dfb8';g.fillText(i===1?`notities ${S.clues.length}/${CLUE_ORDER.length}`:q.t,q.x+q.w/2,q.y+q.h/2+2);});
+  g.textAlign='left';P.tex.needsUpdate=true;}
 
 function snapTurn(a){const r0=rig.rotation.y,r1=r0+a;const ex=rig.position.x+headL.x*Math.cos(r0)+headL.z*Math.sin(r0),ez=rig.position.z-headL.x*Math.sin(r0)+headL.z*Math.cos(r0);
   rig.rotation.y=r1;rig.position.x=ex-(headL.x*Math.cos(r1)+headL.z*Math.sin(r1));rig.position.z=ez-(-headL.x*Math.sin(r1)+headL.z*Math.cos(r1));rig.updateMatrixWorld(true);}
 function placeMain(){const yaw=player.yaw;mainP.m.position.set(eye.x-Math.sin(yaw)*1.25,eye.y-0.08,eye.z-Math.cos(yaw)*1.25);mainP.m.lookAt(eye.x,eye.y-0.08,eye.z);mainP.m.updateMatrixWorld(true);}
-function rayHit(H){if(!H||!H.src)return null;H.ray.updateMatrixWorld(true);vtmp.setFromMatrixPosition(H.ray.matrixWorld);vdir.set(0,0,-1).transformDirection(H.ray.matrixWorld);
-  vray.set(vtmp,vdir);return vray.intersectObject(mainP.m,false)[0]||null;}
+function rayHit(H,mesh=mainP.m){if(!H||!H.src)return null;H.ray.updateMatrixWorld(true);vtmp.setFromMatrixPosition(H.ray.matrixWorld);vdir.set(0,0,-1).transformDirection(H.ray.matrixWorld);
+  vray.set(vtmp,vdir);return vray.intersectObject(mesh,false)[0]||null;}
 function vrUpdate(dt,xrFrame,active){
   const ref=renderer.xr.getReferenceSpace();const pose=xrFrame&&ref?xrFrame.getViewerPose(ref):null;if(!pose)return;
   const p=pose.transform.position,o=pose.transform.orientation;headL.set(p.x,p.y,p.z);headQ.set(o.x,o.y,o.z,o.w);
@@ -1112,7 +1125,9 @@ function vrUpdate(dt,xrFrame,active){
   player.yaw=yawL+rig.rotation.y;player.pitch=0;
   const L=hands.left,Rh=hands.right;
   const tr=btnEdge(Rh,0),tl=btnEdge(L,0),a=btnEdge(Rh,4),x=btnEdge(L,4),b=btnEdge(Rh,5),y=btnEdge(L,5);
-  const go=tr||tl||a||x,back=b||y;const[lx,ly]=axes(L),[rx,ry]=axes(Rh);
+  const pr=pinchEdge(Rh),pl=pinchEdge(L),handMode=isHand(L)||isHand(Rh);
+  const goCtrl=tr||tl||a||x,go=goCtrl||pr,back=b||y;const[lx,ly]=axes(L),[rx,ry]=axes(Rh);let wh=-1;
+  updateHandViz();
   const sec=['dialog','book','end'].map($).find(s=>!s.hidden);
   if(sec){
     if(mainSec!==sec.id){mainSec=sec.id;sel=0;scroll=0;mainP.key='';placeMain();}
@@ -1129,27 +1144,33 @@ function vrUpdate(dt,xrFrame,active){
     const key=content+'|'+sel+'|'+Math.round(scroll);
     if(key!==mainP.key){mainP.key=key;drawMain(sec,els,hover);}
     mainP.m.visible=true;
-    if(go&&mainP.btns&&mainP.btns[sel]){mainP.btns[sel].el.click();}
+    if(mainP.btns&&((goCtrl&&mainP.btns[sel])||((pr||pl)&&hover>=0&&mainP.btns[hover]))){mainP.btns[(pr||pl)&&hover>=0?hover:sel].el.click();}
     else if(back){if(sec.id==='book')$('book').hidden=true;else if(sec.id==='dialog')closeDialog();else $('btnWander').click();}
   }else{
     mainSec=null;mainP.content='';mainP.m.visible=false;for(const H of[Rh,L])if(H)H.line.scale.z=0.6;
+    if(Rh&&wrist.m.visible){const hit=rayHit(Rh,wrist.m);if(hit&&hit.uv){Rh.line.scale.z=hit.distance;const px=hit.uv.x*wrist.w,py=(1-hit.uv.y)*wrist.h;wh=WRIST_BTNS.findIndex(q=>px>=q.x&&px<=q.x+q.w&&py>=q.y&&py<=q.y+q.h);}}
     if(active){const mag=Math.min(1,Math.hypot(lx,ly));
       if(mag>0.15){const yw=player.yaw,f=[-Math.sin(yw),-Math.cos(yw)],r=[Math.cos(yw),-Math.sin(yw)];let vx=f[0]*(-ly)+r[0]*lx,vz=f[1]*(-ly)+r[1]*lx;const vl=Math.hypot(vx,vz)||1;
         vx=vx/vl*2.6*mag*dt;vz=vz/vl*2.6*mag*dt;if(!blocked(player.x+vx,player.z)){rig.position.x+=vx;player.x+=vx;}if(!blocked(player.x,player.z+vz)){rig.position.z+=vz;player.z+=vz;}}
+      else if(isHand(L)&&L.pinch){L.ray.updateMatrixWorld(true);vdir.set(0,0,-1).transformDirection(L.ray.matrixWorld);vdir.y=0;const hl=vdir.length();
+        if(hl>0.2){const vx=vdir.x/hl*2.2*dt,vz=vdir.z/hl*2.2*dt;if(!blocked(player.x+vx,player.z)){rig.position.x+=vx;player.x+=vx;}if(!blocked(player.x,player.z+vz)){rig.position.z+=vz;player.z+=vz;}}}
       if(!snapLatch&&Math.abs(rx)>0.7){snapTurn(rx>0?-Math.PI/6:Math.PI/6);snapLatch=true;}if(Math.abs(rx)<0.3)snapLatch=false;
-      if(go)doInteract();else if(back)openBook();}
+      if(go&&wh===0)snapTurn(Math.PI/6);else if(go&&wh===1)openBook();else if(go&&wh===2)snapTurn(-Math.PI/6);
+      else if(go)doInteract();else if(back)openBook();}
   }
   const tv=$('toast'),act=$('act');
   vrHelpT-=dt;
-  drawHint(sec?'':(!tv.hidden&&tv.textContent)?tv.textContent:(!act.hidden&&act.textContent)?'Trekker of A · '+act.textContent:vrHelpT>0?'Linkerstick: lopen · rechterstick: draaien · trekker of A: praten · B of Y: notities':'');
+  drawHint(sec?'':(!tv.hidden&&tv.textContent)?tv.textContent:(!act.hidden&&act.textContent)?(handMode?'Knijp rechts · ':'Trekker of A · ')+act.textContent:vrHelpT>0?(handMode?'Knijp links en houd vast: lopen (wijs de richting) · knijp rechts: praten · wijs naar je kaartje: draaien en notities':'Linkerstick: lopen · rechterstick: draaien · trekker of A: praten · B of Y: notities'):'');
   if(hintP.m.visible){hintP.m.position.set(0,-0.42,-1.4).applyQuaternion(headQ).add(headL);hintP.m.quaternion.copy(headQ);}
-  drawWrist();
-  if(L&&L.src){vtmp.setFromMatrixPosition(L.grip.matrix);handLantern.position.copy(vtmp);handLantern.visible=true;
+  drawWrist(wh);
+  // Tracked hands have no grip pose in three.js: use the wrist joint (or the pointer ray) instead.
+  const wj=isHand(L)?handViz[L.index].hs.joints&&handViz[L.index].hs.joints['wrist']:null;
+  if(L&&L.src){vtmp.setFromMatrixPosition(isHand(L)?(wj&&wj.visible?wj.matrix:L.ray.matrix):L.grip.matrix);handLantern.position.copy(vtmp);handLantern.visible=true;
     lantern.position.copy(vtmp).applyMatrix4(rig.matrixWorld);lantern.position.y-=0.12;
     wrist.m.position.set(vtmp.x,vtmp.y+0.15,vtmp.z);wrist.m.visible=true;wrist.m.updateMatrixWorld(true);wrist.m.lookAt(eye);}
   else{handLantern.visible=false;wrist.m.visible=false;lantern.position.set(eye.x-Math.sin(player.yaw)*0.3,eye.y-0.35,eye.z-Math.cos(player.yaw)*0.3);}}
 async function enterVR(){if(inVR||!xrSupported)return;startAudio();if(AC&&AC.state==='suspended')AC.resume();
-  try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});
+  try{const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor','hand-tracking']});
     const floor=!s.enabledFeatures||s.enabledFeatures.includes('local-floor');rigY=floor?0:1.6;
     renderer.xr.setReferenceSpaceType(floor?'local-floor':'local');renderer.xr.setFramebufferScaleFactor(0.85);await renderer.xr.setSession(s);}
   catch(e){console.warn(e);toast('VR starten lukte niet.');}}

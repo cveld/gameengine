@@ -87,6 +87,16 @@ scale 0.85 for the Quest 2.
   tilted, so they are children of the rig, the lantern stays upright and the
   card floats 15 cm above the hand facing the head. `window.__mistVR()` returns
   the controller state for remote debugging (adb + Chrome DevTools).
+- Hand tracking (no controllers; added the same day after the user reported
+  playing without controllers): the session requests `hand-tracking`. Pinch
+  events arrive as `selectstart`/`selectend` on the three.js controller and are
+  only used when the input source has a `hand` (controllers keep the gamepad
+  path, so the trigger is not counted twice). Holding a left pinch walks along
+  the left hand's pointing ray (2.2 m/s); a right pinch interacts, or presses
+  the wrist-card button the right ray points at (turn left, notebook, turn
+  right). In a panel a pinch only chooses the button a hand points at. Joints
+  are drawn as instanced spheres. three.js does not update the grip pose for
+  hands, so the lantern and card follow the wrist joint (or the pointer ray).
 - UI: the DOM stays the source of truth. The visible `#dialog`, `#book` or
   `#end` section is mirrored onto a world-fixed canvas panel placed 1.25 m in
   front of the player when it opens; its buttons are the DOM buttons (clicked
