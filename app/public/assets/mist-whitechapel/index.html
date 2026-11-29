@@ -191,8 +191,9 @@ button:focus-visible{outline:2px solid var(--gas);outline-offset:2px}
   </div>
 </section>
 
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import * as THREE from 'three';
 const {Vector3,Color,Mesh,Group,BoxGeometry,CylinderGeometry,ConeGeometry,SphereGeometry,PlaneGeometry,TorusGeometry,
   MeshLambertMaterial,MeshBasicMaterial,Sprite,SpriteMaterial,BufferGeometry,BufferAttribute,Float32BufferAttribute,Object3D,PointLight}=THREE;
 
@@ -758,6 +759,30 @@ for(const[id,def]of Object.entries(NPC_DEFS))addNPC(id,def);
 PATRONS.forEach(([x,z,ry,sit,coat],i)=>addNPC('patron'+i,{name:'Kroegganger',role:'',x,z,ry,sit,ambient:true,
   look:(()=>{const skirt=Math.random()<0.25;return{coat,short:Math.random()<0.6,hat:skirt?mpick(['bun','bonnet','none']):mpick(['flatcap','none','bowler','top','flatcap']),hair:mpick([0x2a1d14,0x5a4030,0x777770,0x8a5a30]),beard:skirt?null:mpick([null,'mustache','full','mutton','stubble',null]),shawl:skirt&&Math.random()<0.5?mpick([0x4a3a3a,0x3a4a3a,0x5a4a3a]):null,mug:Math.random()<0.6,skirt,skin:mpick([0xc59a7c,0xd2a88a,0xb08870,0xa87a60]),armsPose:!sit&&Math.random()<0.3?'crossed':null};})()}));
 
+/* realistic people: Quaternius CC0 base characters with generated Victorian clothes (people3d.js).
+   The procedural figures above stay as the fallback until (or if) the models load. */
+let P3=null,curTalk=null;
+const stoolMat=new MeshLambertMaterial({color:0x2b1b12});
+function skinTint(hex){const c=new Color(hex??0xc59a7c),r=new Color(0xd2a88a);return new Color(Math.min(1,c.r/r.r*0.95),Math.min(1,c.g/r.g*0.95),Math.min(1,c.b/r.b*0.95)).getHex();}
+function upgradeNPC(n){
+  const look={...n.look,skinTint:skinTint(n.look.skin)};
+  if(look.hat==='bun'){look.hat=null;look.hairStyle='buns';}
+  if(n.look.hat==='none'&&n.look.long)look.hairStyle='long';
+  const p=P3.mod.makePerson(P3.kit,look,n.sit);
+  n.mesh.geometry=new BufferGeometry();if(n.head){n.mesh.remove(n.head);n.head=null;}
+  n.mesh.scale.set(1,1,1);n.mesh.add(p.root);n.p3=p;
+  if(n.sit){const st=new Mesh(n.look.stool===false?new BoxGeometry(0.5,0.42,0.42):new CylinderGeometry(0.2,0.22,0.43,10),stoolMat);st.position.set(0,0.21,-0.02);n.mesh.add(st);}
+  const sc=n.look.scale??1;
+  if(n.look.bag){const b=new Mesh(new BoxGeometry(0.36,0.22,0.13),new MeshLambertMaterial({color:0x3b2416}));b.position.set(0.32,0.11,0.12);n.mesh.add(b);}
+  if(n.look.shovel){const sh=new Group();const h=new Mesh(new CylinderGeometry(0.02,0.02,1.3,6),new MeshLambertMaterial({color:0x4a3420}));h.position.y=0.75;sh.add(h);
+    const bl=new Mesh(new BoxGeometry(0.22,0.3,0.03),new MeshLambertMaterial({color:0x555a5e}));bl.position.y=0.12;sh.add(bl);sh.position.set(0.42*sc,0,0.12);sh.rotation.z=0.12;n.mesh.add(sh);}
+  if(n.look.basket){const b=new Mesh(new CylinderGeometry(0.17,0.13,0.14,10),new MeshLambertMaterial({color:0x6b4a26}));b.position.set(-0.3,0.07,0.2);n.mesh.add(b);}
+}
+(async()=>{if(/[?&]people=simple/.test(location.search)){document.documentElement.dataset.people='procedural';return;}try{const mod=await import('./people3d.js');const kit=await mod.loadPeopleKit(new URL('models/',import.meta.url).href);
+  P3={mod,kit};for(const n of Object.values(npcs)){try{upgradeNPC(n);}catch(e){console.warn('people3d upgrade',n.id,e);}}
+  document.documentElement.dataset.people='3d';}
+  catch(e){console.warn('people3d unavailable, keeping the procedural people',e);document.documentElement.dataset.people='procedural';}})();
+
 /* ---------- props: mice, barrel, locket, ledger ---------- */
 function mouseGeo(){const P=[],add=partAdder(P);const c=0x9a8a78;
   add(new SphereGeometry(0.06,8,6),c,0,0.05,0,0,0,0,1,0.85,1.8);add(new ConeGeometry(0.04,0.09,6),c,0,0.05,0.13,Math.PI/2,0,0);
@@ -929,7 +954,7 @@ function openNode(node,name,role){$('dName').textContent=name;$('dRole').textCon
     b.addEventListener('click',()=>{const nx=ch.f?ch.f():null;refreshHUD();if(nx)openNode(nx,name,role);else closeDialog();});box.appendChild(b);});
   $('dialog').hidden=false;$('dialog').scrollTop=0;releaseInputs();}
 function closeDialog(){$('dialog').hidden=true;save();refreshHUD();}
-function talkTo(id){const n=npcs[id];let node;if(n.ambient)node={text:mpick(PATRON_LINES),choices:[C('Verder',null)]};else node=DLG[id]();refreshHUD();openNode(node,n.ambient?'Kroegganger':n.name,n.ambient?'':n.role);}
+function talkTo(id){curTalk=id;const n=npcs[id];let node;if(n.ambient)node={text:mpick(PATRON_LINES),choices:[C('Verder',null)]};else node=DLG[id]();refreshHUD();openNode(node,n.ambient?'Kroegganger':n.name,n.ambient?'':n.role);}
 
 /* notebook */
 function renderBook(){
@@ -1064,9 +1089,11 @@ function frame(time,xrFrame){const dt=Math.min(clock.getDelta(),0.05);t+=dt;
   pool.forEach((pl,i)=>{if(pl.intensity>0)pl.intensity=LAMP_I*(0.95+0.05*Math.sin(t*5+i*1.7));});
   for(const n of Object.values(npcs)){const dx=player.x-n.x,dz=player.z-n.z,d=Math.hypot(dx,dz);
     if(!n.sit&&d<4&&n.mesh.visible){n.ry=angLerp(n.ry,Math.atan2(dx,dz),Math.min(1,dt*1.2));}else if(!n.sit)n.ry=angLerp(n.ry,NPC_DEFS[n.id]?.ry??n.ry,dt*0.8);
-    n.mesh.rotation.y=n.ry;n.mesh.scale.y=1+Math.sin(t*1.6+n.x)*0.006;
+    n.mesh.rotation.y=n.ry;if(!n.p3)n.mesh.scale.y=1+Math.sin(t*1.6+n.x)*0.006;
     {let want=0;if(d<6&&n.mesh.visible){want=Math.atan2(dx,dz)-n.ry;want=((want+Math.PI)%TAU+TAU)%TAU-Math.PI;want=Math.max(-1.1,Math.min(1.1,want));}
-     n.hy=angLerp(n.hy,want,Math.min(1,dt*4));n.head.rotation.set(Math.sin(t*0.37+n.z)*0.04+(d<6&&n.mesh.visible?Math.max(-0.4,Math.min(0.4,Math.atan2(n.top-0.3-1.55,Math.max(d,0.5)))):0),n.hy+Math.sin(t*0.5+n.x)*0.06,0);}
+     n.hy=angLerp(n.hy,want,Math.min(1,dt*4));
+     if(n.p3){if(d<35&&n.mesh.visible){n.p3.setTalking(curTalk===n.id&&!$('dialog').hidden);P3.mod.updatePerson(n.p3,dt,n.hy,d<6?Math.max(-0.4,Math.min(0.4,Math.atan2(n.top-0.3-1.55,Math.max(d,0.5)))):0);}}
+     else n.head.rotation.set(Math.sin(t*0.37+n.z)*0.04+(d<6&&n.mesh.visible?Math.max(-0.4,Math.min(0.4,Math.atan2(n.top-0.3-1.55,Math.max(d,0.5)))):0),n.hy+Math.sin(t*0.5+n.x)*0.06,0);}
     if(n.label){n.label.visible=n.mesh.visible&&d<7;const st=n.mesh.visible?npcStatus(n.id):null;n.mark.visible=!!st&&d<55;if(st){n.mark.material=st==='ready'?markReady:markNew;n.mark.position.y=n.top+1.0+Math.sin(t*2.5)*0.08;}}}
   updateMice(dt);
   for(const it of items){const a=it.active();it.spark.visible=a;if(a){const s=0.55+0.25*Math.sin(t*4+it.x);it.spark.scale.set(s,s,1);}}

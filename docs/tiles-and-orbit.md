@@ -65,6 +65,24 @@ now the leading version: change the game in this repo.
   toward the player within 6 m (clamped to about 60 degrees) while bodies
   turn slowly; looks are in `NPC_DEFS[...].look` (`beard`, `short`, `shawl`,
   `armsPose: 'crossed'`, `skirtCol`, `eyes`, `lips`, ...).
+- Realistic people (November 29, 2026): `people3d.js` loads the Quaternius
+  Universal Base Characters and Universal Animation Library (both CC0, see
+  `models/LICENSE.txt`) from `models/` and replaces the procedural figures once
+  loaded (`document.documentElement.dataset.people` becomes `3d`; on failure or
+  with `?people=simple` it stays `procedural`). Only head, neck and hands of the
+  base body are kept (hidden triangles are dropped, a shader trims the edges);
+  the Victorian clothes are generated in bind-pose space from the NPC `look`
+  and skinned to the same skeleton with inverse-distance weights, so they bend
+  with the clips (Idle, Idle_Talking, Sitting_Idle, Sitting_Talking). Hats are
+  rigid on the Head bone, hair pieces come from the pack. NPCs play the talking
+  clip while their dialogue is open; head look is an additive neck/head turn.
+  The game now uses an import map for `three` and `three/addons/`.
+  Asset build: textures 1024/512 px JPEG, normals and UVs quantized (positions
+  must not be quantized: gltf-transform folds that into skin bind matrices),
+  animation clips trimmed to rotation tracks plus pelvis translation.
+  Software rendering (SwiftShader) runs at about 3 fps with all 19 people, so
+  timing-based headless VR checks need longer waits; real-device frame rate is
+  not yet measured.
 - "Terug naar start" links on the title screen and in the notebook post
   `mist:back` when embedded (fixed target `/`); standalone they are plain links.
 - The catalog entry uses `layout: "fit"`; `.mist-whitechapel-frame-fit` in

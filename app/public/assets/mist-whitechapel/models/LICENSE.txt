@@ -1,0 +1,7 @@
+Characters, hairstyles and animations in this folder are derived from
+
+- Universal Base Characters (Standard) by Quaternius - https://quaternius.com/packs/universalbasecharacters.html
+- Universal Animation Library (Standard) by Quaternius - https://quaternius.com/packs/universalanimationlibrary.html
+
+Both are released under CC0 1.0 Universal (public domain): https://creativecommons.org/publicdomain/zero/1.0/
+They were resized and trimmed for the web (textures 1024/512 px JPEG, six animation clips, rotation tracks only).
