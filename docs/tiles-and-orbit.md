@@ -83,6 +83,12 @@ now the leading version: change the game in this repo.
   Software rendering (SwiftShader) runs at about 3 fps with all 19 people, so
   timing-based headless VR checks need longer waits; real-device frame rate is
   not yet measured.
+- Pub sound (November 29, 2026, after the user found the synthesized chatter
+  mechanical): two CC0 Freesound recordings in `sounds/` (see
+  `sounds/LICENSE.txt`) are decoded with Web Audio and looped with 3 s
+  crossfades (`loadBed`/`scheduleBeds`). They run through a lowpass that is
+  open inside the pub and muffled outside, and a distance gain. The fireplace
+  crackle and roar are still synthesized.
 - "Terug naar start" links on the title screen and in the notebook post
   `mist:back` when embedded (fixed target `/`); standalone they are plain links.
 - The catalog entry uses `layout: "fit"`; `.mist-whitechapel-frame-fit` in

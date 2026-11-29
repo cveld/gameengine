@@ -1,0 +1,7 @@
+Recordings in this folder (Freesound, CC0 1.0 Universal / public domain):
+
+- pub-busy.mp3: "noisy_cambridge_pub.wav" by Zac_Gist - https://freesound.org/s/457286/
+- pub-chatter.mp3: "Pub in Cambridge" by domasmo - https://freesound.org/s/376456/
+
+Both are the high-quality MP3 previews of the original recordings.
+https://creativecommons.org/publicdomain/zero/1.0/
