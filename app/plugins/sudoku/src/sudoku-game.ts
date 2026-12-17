@@ -9,7 +9,7 @@ import {
 } from "./sudoku.logic";
 import { clearSession, loadSession, saveSession, type MarkRecord, type SavedMarks, type SavedSession } from "./sudoku.session";
 import { SudokuService, type FillFeedback } from "./sudoku.service";
-import { UndoStack } from "./sudoku.undo";
+import { UndoStack, type UndoAction } from "./sudoku.undo";
 import "./sudoku.css";
 
 // One color per player, assigned by join order (the same on every screen).
@@ -68,7 +68,12 @@ export class SudokuGame extends PageElement {
   @state() private roomCode = Math.random().toString(36).substring(2, 6).toUpperCase();
   @state() private recent: string[] = [];
   @state() private joined = false;
-  @state() private selected = -1;
+  /** Selected cells; the last one is the primary cell (peers and equal digits are highlighted for it). */
+  @state() private selection: number[] = [];
+  /** Multi-select switch for touch screens: taps add or remove cells instead of replacing the selection. */
+  @state() private multi = false;
+  private dragging = false;
+  private dragLast = -1;
   @state() private entryMode: InputMode = "digit";
   @state() private difficulty: Difficulty = "medium";
   @state() private ruleMode: RuleMode = "check";
@@ -91,7 +96,7 @@ export class SudokuGame extends PageElement {
     this.track(this.sudoku.roundChanged.on(() => {
       this.marks.clear();
       this.undo.clear();
-      this.selected = -1;
+      this.selection = [];
       const round = this.sudoku.round;
       if (round) {
         this.difficulty = round.difficulty;
@@ -172,7 +177,7 @@ export class SudokuGame extends PageElement {
   private leaveRoom() {
     this.sudoku.leave();
     this.joined = false;
-    this.selected = -1;
+    this.selection = [];
     this.marks.clear();
     this.undo.clear();
   }
@@ -226,6 +231,11 @@ export class SudokuGame extends PageElement {
     }
   }
 
+  /** The primary selected cell, or -1. */
+  private get selected(): number {
+    return this.selection.length ? this.selection[this.selection.length - 1] : -1;
+  }
+
   // --- Marks and undo -----------------------------------------------------------
 
   private marksOf(cell: number): Marks {
@@ -248,38 +258,47 @@ export class SudokuGame extends PageElement {
     return true;
   }
 
-  /** Changes a cell's marks and records the change for undo/redo. */
-  private editMarks(cell: number, change: (marks: Marks) => void) {
+  /** Changes a cell's marks; returns the action to undo/redo it (undefined when nothing changed). */
+  private editMarks(cell: number, change: (marks: Marks) => void): UndoAction | undefined {
     const before = this.copyMarks(cell);
     change(this.marksOf(cell));
     const after = this.copyMarks(cell);
     if (JSON.stringify(before) === JSON.stringify(after)) {
       if (!after.some(l => l.length)) this.marks.delete(cell);
-      return;
+      return undefined;
     }
     this.setMarks(cell, after);
-    this.undo.push({ undo: () => this.setMarks(cell, before), redo: () => this.setMarks(cell, after) });
+    return { undo: () => this.setMarks(cell, before), redo: () => this.setMarks(cell, after) };
+  }
+
+  /** One undo step for everything a single press changed (several cells may be selected). */
+  private record(actions: (UndoAction | undefined)[]) {
+    const done = actions.filter((a): a is UndoAction => !!a);
+    if (!done.length) return;
+    this.undo.push(done.length === 1 ? done[0] : {
+      undo: () => done.slice().reverse().map(a => a.undo()).some(Boolean),
+      redo: () => done.map(a => a.redo()).some(Boolean)
+    });
+    this.requestUpdate();
   }
 
   private toggleIn(set: Set<number>, value: number) {
     if (!set.delete(value)) set.add(value);
   }
 
-  private placeDigit(cell: number, digit: number) {
+  /** Puts a digit in a cell; returns the undo action (free entry only: correct digits lock the cell). */
+  private placeDigit(cell: number, digit: number): UndoAction | undefined {
     const round = this.sudoku.round;
-    if (!round || round.isLocked(cell)) return;
+    if (!round || round.isLocked(cell)) return undefined;
     const before = round.value(cell);
-    if (digit === before) return;
+    if (digit === before) return undefined;
     const key = round.key;
-    if (!this.sudoku.fill(cell, digit)) return;
-    // Digits of a free game can be taken back; correct digits lock the cell in both modes.
-    if (round.mode === "free") {
-      this.undo.push({
-        undo: () => this.setDigit(key, cell, digit, before),
-        redo: () => this.setDigit(key, cell, before, digit)
-      });
-    }
-    this.requestUpdate();
+    if (!this.sudoku.fill(cell, digit)) return undefined;
+    if (round.mode !== "free") return undefined;
+    return {
+      undo: () => this.setDigit(key, cell, digit, before),
+      redo: () => this.setDigit(key, cell, before, digit)
+    };
   }
 
   /** Undo/redo of a shared digit: only while the cell still holds what we put there and is not locked. */
@@ -291,25 +310,35 @@ export class SudokuGame extends PageElement {
     return done;
   }
 
+  /** The selected cells that can take part in the current input. */
+  private targets(filter: (cell: number) => boolean = () => true): number[] {
+    return this.selection.filter(filter);
+  }
+
   private press(digit: number, mode: InputMode = this.entryMode) {
     const round = this.sudoku.round;
-    const cell = this.selected;
-    if (!round || cell < 0) return;
-    if (mode === "digit") this.placeDigit(cell, digit);
-    else if (mode === "colour") this.editMarks(cell, m => this.toggleIn(m.colours, digit - 1));
-    else if (round.value(cell) === 0) this.editMarks(cell, m => this.toggleIn(mode === "corner" ? m.corner : m.centre, digit));
+    if (!round || !this.selection.length) return;
+    if (mode === "digit") {
+      this.record(this.targets(c => !round.isLocked(c)).map(c => this.placeDigit(c, digit)));
+      return;
+    }
+    // Notes and colors: if every selected cell has the mark, remove it everywhere, else add it everywhere.
+    const cells = this.targets(c => mode === "colour" || round.value(c) === 0);
+    const layer = (m: Marks) => (mode === "colour" ? m.colours : mode === "corner" ? m.corner : m.centre);
+    const mark = mode === "colour" ? digit - 1 : digit;
+    const add = !cells.every(c => layer(this.marksOf(c)).has(mark));
+    this.record(cells.map(c => this.editMarks(c, m => (add ? layer(m).add(mark) : layer(m).delete(mark)))));
+    for (const c of cells) if (!this.copyMarks(c).some(l => l.length)) this.marks.delete(c);
   }
 
   private erase() {
     const round = this.sudoku.round;
-    const cell = this.selected;
-    if (!round || cell < 0) return;
+    if (!round || !this.selection.length) return;
     const layers = { digit: ["corner", "centre"], corner: ["corner"], centre: ["centre"], colour: ["colours"] }[this.entryMode] as (keyof Marks)[];
-    if (this.entryMode === "digit" && round.mode === "free" && round.value(cell) !== 0 && !round.isLocked(cell)) {
-      this.placeDigit(cell, 0);
-    } else if (this.marks.has(cell)) {
-      this.editMarks(cell, m => layers.forEach(l => m[l].clear()));
-    }
+    this.record(this.selection.map(cell => {
+      if (this.entryMode === "digit" && round.mode === "free" && round.value(cell) !== 0 && !round.isLocked(cell)) return this.placeDigit(cell, 0);
+      return this.marks.has(cell) ? this.editMarks(cell, m => layers.forEach(l => m[l].clear())) : undefined;
+    }));
   }
 
   private doUndo() {
@@ -329,10 +358,41 @@ export class SudokuGame extends PageElement {
 
   // --- Input --------------------------------------------------------------------
 
-  private select(cell: number) {
-    this.selected = cell;
-    this.sudoku.selectCell(cell);
+  /** Selects a cell: replaces the selection, adds to it, or toggles the cell in it. */
+  private select(cell: number, how: "replace" | "add" | "toggle" = "replace") {
+    if (how === "replace") this.selection = [cell];
+    else if (how === "toggle" && this.selection.includes(cell)) this.selection = this.selection.filter(c => c !== cell);
+    else this.selection = [...this.selection.filter(c => c !== cell), cell];
+    this.sudoku.selectCell(this.selected);
   }
+
+  // Mouse and touch: press selects (Ctrl/Shift or the multi switch: toggles), dragging over cells adds them.
+  private cellAt(event: PointerEvent): number {
+    const el = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-cell]");
+    return el ? Number(el.dataset.cell) : -1;
+  }
+
+  private onPointerDown = (event: PointerEvent) => {
+    const cell = this.cellAt(event);
+    if (cell < 0 || (event.pointerType === "mouse" && event.button !== 0)) return;
+    this.dragging = true;
+    this.dragLast = cell;
+    (event.target as Element).releasePointerCapture?.(event.pointerId);
+    this.select(cell, event.ctrlKey || event.metaKey || event.shiftKey || this.multi ? "toggle" : "replace");
+  };
+
+  private onPointerMove = (event: PointerEvent) => {
+    if (!this.dragging) return;
+    const cell = this.cellAt(event);
+    if (cell >= 0 && cell !== this.dragLast) {
+      this.dragLast = cell;
+      this.select(cell, "add");
+    }
+  };
+
+  private onPointerUp = () => {
+    this.dragging = false;
+  };
 
   private onKeyDown = (event: KeyboardEvent) => {
     if (!this.joined || this.menuOpen || event.metaKey && !event.ctrlKey) return;
@@ -360,7 +420,7 @@ export class SudokuGame extends PageElement {
         : key === "ArrowDown" ? Math.min(8, row + 1) * 9 + col
         : key === "ArrowLeft" ? row * 9 + Math.max(0, col - 1)
         : row * 9 + Math.min(8, col + 1);
-      this.select(this.selected < 0 ? 40 : next);
+      this.select(this.selected < 0 ? 40 : next, event.shiftKey && this.selected >= 0 ? "add" : "replace");
     } else {
       return;
     }
@@ -388,7 +448,8 @@ export class SudokuGame extends PageElement {
   private cellView(round: Round, cell: number) {
     const value = round.value(cell);
     const owner = round.claimedBy(cell);
-    const selectedValue = this.selected >= 0 ? round.value(this.selected) : 0;
+    const primary = this.selected;
+    const selectedValue = primary >= 0 ? round.value(primary) : 0;
     const row = rowOf(cell), col = colOf(cell);
     const others = [...this.sudoku.cursors].filter(([id, at]) => at === cell && id !== this.sudoku.clientId);
     const m = this.marks.get(cell);
@@ -396,7 +457,7 @@ export class SudokuGame extends PageElement {
     const classes = [
       "sdk-cell",
       round.isGiven(cell) ? "given" : owner ? "claimed" : "empty",
-      cell === this.selected ? "selected" : this.selected >= 0 && sees(cell, this.selected) ? "peer" : "",
+      this.selection.includes(cell) ? "selected" : primary >= 0 && sees(cell, primary) ? "peer" : "",
       value && value === selectedValue ? "same" : "",
       col % 3 === 2 && col < 8 ? "box-right" : "",
       row % 3 === 2 && row < 8 ? "box-bottom" : "",
@@ -411,7 +472,7 @@ export class SudokuGame extends PageElement {
     const label = `Row ${row + 1}, column ${col + 1}, ${value ? `${value}${ownerName ? `, filled by ${ownerName}` : ""}` : "empty"}`;
     return html`
       <button type="button" class=${classes} style=${style || nothing} data-cell=${cell} aria-label=${label}
-              ?data-other-cursor=${others.length > 0} @click=${() => this.select(cell)}>
+              ?data-other-cursor=${others.length > 0} @click=${(e: MouseEvent) => e.detail === 0 && this.select(cell)}>
         ${m?.colours.size ? html`<span class="sdk-colour" style="background: ${paint(m.colours)}"></span>` : nothing}
         ${value ? html`<span class="sdk-digit">${value}</span>` : m ? this.noteView(round, cell, m) : nothing}
       </button>`;
@@ -486,6 +547,20 @@ export class SudokuGame extends PageElement {
     }
   }
 
+  /**
+   * A pad key follows the input mode, like in SudokuPad: a big digit for digits,
+   * a small digit in the middle for centre notes, and a small digit in the corner
+   * of the key that matches its place in the pad (1 top-left ... 9 bottom-right) for corner notes.
+   */
+  private keyView(d: number, placed: number, round: Round) {
+    const mode = this.entryMode;
+    const col = (d - 1) % 3, row = Math.floor((d - 1) / 3);
+    return html`<button type="button" class="sdk-btn sdk-key" data-digit=${d} data-style=${mode} ?disabled=${mode === "digit" && round.mode === "check" && placed >= 9}
+            @click=${() => this.press(d)}>${mode === "corner"
+              ? html`<span class="kl c${col} r${row}">${d}</span>`
+              : mode === "centre" ? html`<span class="kl">${d}</span>` : html`${d}<small>${Math.max(0, 9 - placed)}</small>`}</button>`;
+  }
+
   private controls(round: Round) {
     const counts = Array(10).fill(0);
     for (let c = 0; c < CELLS; c++) counts[round.value(c)]++;
@@ -501,8 +576,8 @@ export class SudokuGame extends PageElement {
         <div class="sdk-pad">
           ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => colour
             ? html`<button type="button" class="sdk-btn sdk-swatch" data-colour=${d - 1} aria-label=${`Colour ${d}`} style="--swatch: ${PAINT[d - 1]}"
-                           @click=${() => this.press(d)}><span class=${this.selected >= 0 && this.marks.get(this.selected)?.colours.has(d - 1) ? "on" : ""}></span></button>`
-            : html`<button type="button" class="sdk-btn sdk-key" data-digit=${d} ?disabled=${round.mode === "check" && counts[d] >= 9} @click=${() => this.press(d)}>${d}<small>${Math.max(0, 9 - counts[d])}</small></button>`)}
+                           @click=${() => this.press(d)}><span class=${this.selection.length && this.selection.every(c => this.marks.get(c)?.colours.has(d - 1)) ? "on" : ""}></span></button>`
+            : this.keyView(d, counts[d], round))}
         </div>
         <button type="button" class="sdk-btn sdk-erase" id="sudokuErase" aria-label="Erase" title="Erase (Delete)" @click=${() => this.erase()}><i class="bi bi-backspace"></i></button>
         ${MODES.map(mode => html`
@@ -601,6 +676,8 @@ export class SudokuGame extends PageElement {
         <header class="sdk-head">
           <h1>Sudoku</h1>
           <span class="sdk-room" title="Room code">${this.roomCode}</span>
+          <button type="button" class="sdk-multi ${this.multi ? "active" : ""}" id="sudokuMulti" aria-pressed=${this.multi} title="Select several cells: tap to add or remove (or drag, or Ctrl/Shift-click)"
+                  @click=${() => (this.multi = !this.multi)}><i class="bi bi-ui-checks-grid"></i> Multi</button>
           <span class="badge rounded-pill text-bg-${signalr().connected ? "success" : "warning"}">
             ${signalr().connected ? `${online} ${online === 1 ? "player" : "players"} online` : "Connecting…"}
           </span>
@@ -609,7 +686,8 @@ export class SudokuGame extends PageElement {
         ${!round ? html`<p class="text-muted p-3">Looking for players in room <strong>${this.roomCode}</strong>…</p>` : html`
           <main class="sdk-stage">
             ${round.isComplete() ? this.winner(round) : nothing}
-            <div class="sdk-board" role="grid" aria-label="Sudoku board" data-round=${round.key} data-rules=${round.mode}>
+            <div class="sdk-board" role="grid" aria-label="Sudoku board" data-round=${round.key} data-rules=${round.mode}
+                 @pointerdown=${this.onPointerDown} @pointermove=${this.onPointerMove} @pointerup=${this.onPointerUp} @pointercancel=${this.onPointerUp}>
               ${Array.from({ length: CELLS }, (_, cell) => this.cellView(round, cell))}
             </div>
           </main>

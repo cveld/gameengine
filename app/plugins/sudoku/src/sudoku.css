@@ -37,6 +37,16 @@
   font-weight: 700;
   letter-spacing: 0.08em;
 }
+.sdk-multi {
+  padding: 1px 9px;
+  border: 1px solid #ced4da;
+  border-radius: 6px;
+  background: #fff;
+  color: #495057;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+.sdk-multi.active { background: #0d6efd; border-color: #0d6efd; color: #fff; }
 .sdk-strip {
   display: flex;
   flex: 1 0 100%;
@@ -79,6 +89,7 @@
   border-radius: 4px;
   background: #fff;
   container-type: inline-size;
+  touch-action: none; /* dragging over cells selects them */
 }
 
 .sdk-cell {
@@ -234,6 +245,17 @@
 }
 .sdk-hints.active { background: #fff3cd; border-color: #ffc107; color: #997404; }
 .sdk-mode.active { background: #212529; border-color: #212529; color: #fff; }
+
+/* Keys in the note modes: a small digit, centred (centre notes) or in the key's matching corner (corner notes). */
+.sdk-key .kl { font-size: calc(var(--btn-h) * 0.34); font-weight: 600; color: #0b5ed7; }
+.sdk-key[data-style="corner"] .kl { position: absolute; }
+.sdk-key .kl.c0 { left: 9%; }
+.sdk-key .kl.c1 { left: 50%; transform: translateX(-50%); }
+.sdk-key .kl.c2 { right: 9%; }
+.sdk-key .kl.r0 { top: 8%; }
+.sdk-key .kl.r1 { top: 50%; transform: translateY(-50%); }
+.sdk-key .kl.r2 { bottom: 8%; }
+.sdk-key .kl.c1.r1 { transform: translate(-50%, -50%); }
 
 .sdk-swatch { background: var(--swatch); border-color: rgba(0, 0, 0, 0.25); }
 .sdk-swatch span { width: 40%; height: 40%; border-radius: 50%; }

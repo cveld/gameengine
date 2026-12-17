@@ -31,6 +31,13 @@ hints, menu | 3x3 pad | the four input modes; erase under the pad.
 - **Digit**, **Corner notes**, **Centre notes**, **Colour** (the pad turns into a
   palette of nine colors; several colors split a cell like a pie). Notes and
   colors are private to the player.
+- **The pad keys follow the mode**, as in SudokuPad: a big digit (with how many are left) in digit mode, a small centred digit for centre notes, and a small digit in the key's own corner for corner notes (1 top-left ... 9 bottom-right).
+- **Several cells at once:** drag over cells (mouse or touch; the board uses `touch-action: none`), Ctrl/Shift-click to
+  toggle a cell, the **Multi** switch in the header to make plain taps add and
+  remove cells (for phones), Shift+arrows to extend. Digits, notes, colors and
+  erase then apply to every selected cell; a note or color is removed from all of
+  them when every selected cell already has it. One undo step reverts a whole press.
+  Peers and equal digits are highlighted for the last selected cell.
 - **Corner notes** are kept in digit order and placed alternately left/right,
   row by row from the top down, so they never use the middle column
   (`cornerSlot` in `sudoku.logic.ts`). **Centre notes** are one line, two above five digits.

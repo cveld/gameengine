@@ -83,8 +83,8 @@ test("sudoku: players share a puzzle, claim cells, lose points on mistakes and l
 
 // Everything below uses a single player. The grid, the solution and the board
 // state are read from the component, like a cheater would.
-const setup = async (viewport, room, name = "Solo") => {
-  const p = await page({ viewport });
+const setup = async (viewport, room, name = "Solo", options = {}) => {
+  const p = await page({ viewport, ...options });
   await p.goto(`${site.origin}/sudoku?room=${room}`);
   await p.fill("#sudokuName", name);
   await p.click("button:has-text('Join')");
@@ -278,6 +278,144 @@ test("sudoku: back from the home menu continues the same puzzle, notes included"
   await p.goto(site.origin + "/sudoku");
   await p.waitForSelector("#sudokuRoom");
   assert.equal(await p.locator(".sdk-board").count(), 0);
+  await p.context().close();
+});
+
+test("sudoku: several cells can be selected by dragging, Ctrl/Shift-click, the Multi switch or Shift+arrows, and input applies to all of them", { skip }, async () => {
+  const p = await setup({ width: 390, height: 700 }, "SDKM");
+  const selected = () => p.$$eval(".sdk-cell.selected", els => els.map(e => Number(e.dataset.cell)));
+  const centre = async cell => { const b = await p.locator(`[data-cell="${cell}"]`).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const emptyIn = cells => p.evaluate(list => { const r = document.querySelector("sudoku-game").sudoku.round; return list.filter(c => r.value(c) === 0); }, cells);
+
+  // Dragging over a row selects every cell on the way, touch-style (pointer events).
+  const [x1, y1] = await centre(19), [x2, y2] = await centre(22);
+  await p.mouse.move(x1, y1); await p.mouse.down(); await p.mouse.move(x2, y2, { steps: 20 }); await p.mouse.up();
+  assert.deepEqual((await selected()).sort((a, b) => a - b), [19, 20, 21, 22]);
+  const row = await emptyIn([19, 20, 21, 22]);
+
+  // A note goes to all empty selected cells, pressing it again removes it from all of them.
+  await p.click(".sdk-mode[data-mode='corner']");
+  await p.click(".sdk-key[data-digit='6']");
+  assert.equal(await p.locator(".sdk-corner").count(), row.length);
+  await p.click(".sdk-key[data-digit='6']");
+  assert.equal(await p.locator(".sdk-corner").count(), 0);
+  await p.click(".sdk-key[data-digit='6']");
+  assert.equal(await p.locator(".sdk-corner").count(), row.length);
+  // A single undo step takes it back from every cell.
+  await p.click(".sdk-undo");
+  assert.equal(await p.locator(".sdk-corner").count(), 0);
+  await p.click(".sdk-redo");
+  assert.equal(await p.locator(".sdk-corner").count(), row.length);
+
+  // Colors too: one press, several cells, one undo.
+  await p.click(".sdk-mode[data-mode='colour']");
+  await p.click(".sdk-swatch[data-colour='3']");
+  assert.equal(await p.locator(".sdk-colour").count(), 4);
+  await p.click(".sdk-undo");
+  assert.equal(await p.locator(".sdk-colour").count(), 0);
+
+  // Ctrl-click and Shift-click add and remove single cells; a plain click starts over.
+  await p.click('[data-cell="40"]', { modifiers: ["Control"] });
+  assert.equal((await selected()).length, 5);
+  await p.click('[data-cell="40"]', { modifiers: ["Control"] });
+  assert.equal((await selected()).length, 4);
+  await p.click('[data-cell="60"]', { modifiers: ["Shift"] });
+  assert.ok((await selected()).includes(60));
+  await p.click('[data-cell="3"]');
+  assert.deepEqual(await selected(), [3]);
+
+  // The Multi switch makes plain taps add and remove cells (no keyboard needed on a phone).
+  await p.click("#sudokuMulti");
+  await p.click('[data-cell="5"]'); await p.click('[data-cell="50"]');
+  assert.deepEqual((await selected()).sort((a, b) => a - b), [3, 5, 50]);
+  await p.click('[data-cell="5"]');
+  assert.deepEqual((await selected()).sort((a, b) => a - b), [3, 50]);
+  assert.equal(await p.getAttribute("#sudokuMulti", "aria-pressed"), "true");
+  await p.click("#sudokuMulti");
+  await p.click('[data-cell="30"]');
+  assert.deepEqual(await selected(), [30]);
+
+  // Shift+arrows extend the selection.
+  await p.keyboard.press("Shift+ArrowRight"); await p.keyboard.press("Shift+ArrowRight"); await p.keyboard.press("Shift+ArrowDown");
+  assert.deepEqual((await selected()).sort((a, b) => a - b), [30, 31, 32, 41]);
+  await p.keyboard.press("ArrowLeft");
+  assert.deepEqual(await selected(), [40]);
+  await p.context().close();
+});
+
+test("sudoku: a digit goes into every selected cell in free entry and one undo takes it out again", { skip }, async () => {
+  const p = await setup({ width: 390, height: 700 }, "SDKD");
+  p.on("dialog", d => d.accept());
+  await p.click("#sudokuMenu");
+  await p.selectOption("#sudokuRules", "free");
+  await p.click("#sudokuNew");
+  await p.waitForSelector(".sdk-board[data-rules='free']");
+  const pick2 = await p.evaluate(() => {
+    const r = document.querySelector("sudoku-game").sudoku.round;
+    const empty = []; for (let c = 0; c < 81 && empty.length < 2; c++) if (!r.value(c)) empty.push(c);
+    const digit = [1, 2, 3, 4, 5, 6, 7, 8, 9].find(d => empty.every(c => d !== r.puzzle.solution[c]));
+    return { empty, digit };
+  });
+  await p.click("#sudokuMulti");
+  for (const c of pick2.empty) await p.click(`[data-cell="${c}"]`);
+  await p.click(`.sdk-key[data-digit='${pick2.digit}']`);
+  for (const c of pick2.empty) assert.equal((await p.textContent(`[data-cell="${c}"] .sdk-digit`)).trim(), String(pick2.digit));
+  await p.click(".sdk-undo");
+  for (const c of pick2.empty) await p.waitForSelector(`[data-cell="${c}"].empty`);
+  await p.click(".sdk-redo");
+  for (const c of pick2.empty) await p.waitForSelector(`[data-cell="${c}"] .sdk-digit`);
+  await p.context().close();
+});
+
+test("sudoku: on a touch screen dragging a finger over cells selects them, and the pad keys follow the input mode", { skip }, async () => {
+  const p = await setup({ width: 390, height: 700 }, "SDKT2", "Solo", { hasTouch: true, isMobile: true });
+  const cdp = await p.context().newCDPSession(p);
+  const centre = async cell => { const b = await p.locator(`[data-cell="${cell}"]`).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  const selected = () => p.$$eval(".sdk-cell.selected", els => els.map(e => Number(e.dataset.cell)).sort((a, b) => a - b));
+  const touch = (type, points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+
+  // A finger down on one cell and dragged along a diagonal path selects every cell it touches.
+  const path = [10, 20, 30, 31, 32];
+  const points = await Promise.all(path.map(centre));
+  await touch("touchStart", [points[0]]);
+  for (let i = 1; i < points.length; i++) {
+    for (let step = 1; step <= 6; step++) {
+      const a = points[i - 1], b = points[i];
+      await touch("touchMove", [{ x: a.x + ((b.x - a.x) * step) / 6, y: a.y + ((b.y - a.y) * step) / 6 }]);
+    }
+  }
+  await touch("touchEnd", []);
+  assert.deepEqual(await selected(), path.slice().sort((a, b) => a - b));
+  // The page did not scroll or zoom meanwhile.
+  assert.equal(await p.evaluate(() => [scrollX, scrollY, visualViewport.scale].join()), "0,0,1");
+  // A tap afterwards starts a new selection.
+  await p.tap('[data-cell="44"]');
+  assert.deepEqual(await selected(), [44]);
+
+  // The pad keys change with the mode: big digit, corner position, centred small digit.
+  const keyBox = async d => p.evaluate(digit => {
+    const key = document.querySelector(`.sdk-key[data-digit="${digit}"]`), label = key.querySelector(".kl, :scope > :not(small)") ?? key;
+    const k = key.getBoundingClientRect(), range = document.createRange();
+    const node = key.querySelector(".kl") ?? key.firstChild; range.selectNodeContents(node);
+    const r = range.getBoundingClientRect();
+    return { size: parseFloat(getComputedStyle(key.querySelector(".kl") ?? key).fontSize), dx: (r.x + r.width / 2 - k.x) / k.width, dy: (r.y + r.height / 2 - k.y) / k.height, remaining: !!key.querySelector("small") };
+  }, d);
+  const big = await keyBox(5);
+  assert.equal(big.remaining, true, "digit mode shows how many are left");
+  await p.tap(".sdk-mode[data-mode='corner']");
+  const corners = { 1: [0, 0], 3: [1, 0], 5: [0.5, 0.5], 7: [0, 1], 9: [1, 1] };
+  for (const [d, [fx, fy]] of Object.entries(corners)) {
+    const k = await keyBox(d);
+    assert.ok(k.size < big.size * 0.8 && !k.remaining, `corner key ${d} is small`);
+    assert.ok(Math.abs(k.dx - (fx === 0.5 ? 0.5 : fx ? 0.78 : 0.22)) < 0.14 && Math.abs(k.dy - (fy === 0.5 ? 0.5 : fy ? 0.78 : 0.22)) < 0.14, `corner key ${d} sits in its corner (${k.dx.toFixed(2)}, ${k.dy.toFixed(2)})`);
+  }
+  await p.tap(".sdk-mode[data-mode='centre']");
+  for (const d of [1, 5, 9]) {
+    const k = await keyBox(d);
+    assert.ok(k.size < big.size * 0.8 && Math.abs(k.dx - 0.5) < 0.1 && Math.abs(k.dy - 0.5) < 0.1, `centre key ${d} is small and centred`);
+  }
+  await p.tap(".sdk-mode[data-mode='digit']");
+  assert.ok((await keyBox(5)).size >= big.size * 0.99);
   await p.context().close();
 });
 
