@@ -10,4 +10,5 @@ Engine for building API enabled game engines
 # Site
 The site in `app/` is a Vite + TypeScript + Lit multi-page app; see
 [app/README.md](app/README.md). The API (SignalR negotiate/messages and
-highscores) is in `api/`. Deployment: [docs/deployment.md](docs/deployment.md).
+highscores) is in `api/`. Documentation index: [docs/README.md](docs/README.md);
+deployment: [docs/deployment.md](docs/deployment.md).

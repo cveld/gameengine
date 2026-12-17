@@ -1,5 +1,10 @@
 # Deployment pipeline
 
+> [All docs](README.md)
+
+Read this when changing the GitHub Actions workflow, build caching or the
+deployment of the site or the Highscores Function App.
+
 Updated on November 20, 2026.
 
 `.github/workflows/azure-static-web-apps-gentle-field-09d23da03.yml` deploys the
@@ -52,8 +57,9 @@ changes would not retry.
 
 ## Adding things
 
-- New static game: `app/public/assets/<game>/` plus a catalog entry and a
-  rewrite (see `app/README.md`). Every build includes it.
+- New game: a plugin folder `app/plugins/<id>/` with a `plugin.json` (see
+  [plugins.md](plugins.md)). Every build includes it, and the Static Web Apps
+  routes in `dist/staticwebapp.config.json` are generated from the manifests.
 - New dependency: change `app/package.json` and `app/package-lock.json`; the
   next run installs and caches it. Bump the `v1` in the `modules` key to force a
   fresh install.
