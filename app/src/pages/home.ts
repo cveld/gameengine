@@ -1,12 +1,12 @@
 import "@/engine/base";
 import { html, render } from "lit";
-import { games } from "@/engine/catalog";
+import { tiles } from "@/engine/registry";
 
 render(html`
   <div class="container py-5">
     <h1 class="mb-4">Game engine</h1>
     <div class="row g-4">
-      ${games.filter(g => !g.hidden).map(game => html`
+      ${tiles.map(game => html`
         <div class="col-md-4">
           <a href=${game.route} class="text-decoration-none text-dark">
             <div class="card h-100 shadow-sm tile">

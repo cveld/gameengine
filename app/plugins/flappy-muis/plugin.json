@@ -1,0 +1,18 @@
+{
+  "id": "flappy-muis",
+  "title": "Flappy Muis",
+  "description": "Fladder tussen de palen door en versla je beste score",
+  "icon": {
+    "emoji": "🐭"
+  },
+  "order": 60,
+  "route": "/flappy-muis",
+  "assets": {
+    "dir": "public"
+  },
+  "embed": {
+    "src": "/assets/flappy-muis/index.html",
+    "layout": "boxed",
+    "frameClass": "flappy-frame"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "id": "coop",
+  "title": "Tandem Ruimteschip",
+  "description": "Co-op voor twee: samen één schip besturen, vang sterren en ontwijk rotsen",
+  "icon": {
+    "emoji": "🚀"
+  },
+  "order": 70,
+  "route": "/coop",
+  "pages": [
+    {
+      "route": "/coop",
+      "html": "pages/index.html"
+    }
+  ]
+}

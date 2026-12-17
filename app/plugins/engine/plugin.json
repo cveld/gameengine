@@ -1,0 +1,24 @@
+{
+  "id": "engine",
+  "title": "Kaartspel-engine",
+  "description": "Maak of join een kaartspel",
+  "icon": {
+    "bootstrap": "bi-suit-spade-fill"
+  },
+  "order": 10,
+  "route": "/engine",
+  "pages": [
+    {
+      "route": "/engine",
+      "html": "pages/index.html",
+      "rewrite": [
+        "/engine",
+        "/engine/*"
+      ]
+    }
+  ],
+  "assets": {
+    "dir": "public",
+    "mount": "cards"
+  }
+}

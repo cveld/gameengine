@@ -1,0 +1,30 @@
+{
+  "id": "orbit",
+  "title": "Orbit",
+  "description": "Classic 3D sculptures, or catch falling objects in WebXR",
+  "icon": {
+    "bootstrap": "bi-globe"
+  },
+  "order": 80,
+  "route": "/orbit",
+  "pages": [
+    {
+      "route": "/orbit",
+      "html": "pages/index.html"
+    },
+    {
+      "route": "/orbit/classic",
+      "html": "pages/classic.html"
+    },
+    {
+      "route": "/orbit/diagnostics",
+      "html": "pages/diagnostics.html"
+    }
+  ],
+  "assets": {
+    "dir": "public"
+  },
+  "stamp": [
+    "index.html"
+  ]
+}

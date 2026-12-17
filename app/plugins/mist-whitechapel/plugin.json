@@ -1,0 +1,23 @@
+{
+  "id": "mist-whitechapel",
+  "title": "Mist over Whitechapel",
+  "description": "Los een moord op in de mistige straten van Londen, 1888",
+  "icon": {
+    "emoji": "🕯️"
+  },
+  "order": 100,
+  "route": "/mist-whitechapel",
+  "assets": {
+    "dir": "public"
+  },
+  "embed": {
+    "src": "/assets/mist-whitechapel/index.html",
+    "layout": "fit",
+    "frameClass": "mist-whitechapel-frame",
+    "allow": "fullscreen; xr-spatial-tracking; screen-wake-lock; autoplay",
+    "back": {
+      "message": "mist:back",
+      "target": "/"
+    }
+  }
+}

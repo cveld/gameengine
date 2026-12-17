@@ -1,0 +1,16 @@
+{
+  "id": "simon",
+  "title": "Simon Says",
+  "description": "Onthoud de reeks en herhaal 'm",
+  "icon": {
+    "bootstrap": "bi-music-note-beamed"
+  },
+  "order": 30,
+  "route": "/simon",
+  "pages": [
+    {
+      "route": "/simon",
+      "html": "pages/index.html"
+    }
+  ]
+}

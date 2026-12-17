@@ -1,0 +1,18 @@
+{
+  "id": "maze",
+  "title": "Dungeon Maze",
+  "description": "Ontsnap uit het doolhof, ontwijk de duivels",
+  "icon": {
+    "bootstrap": "bi-bricks"
+  },
+  "order": 40,
+  "route": "/maze",
+  "assets": {
+    "dir": "public"
+  },
+  "embed": {
+    "src": "/assets/maze/index.html",
+    "layout": "boxed",
+    "frameClass": "maze-frame"
+  }
+}

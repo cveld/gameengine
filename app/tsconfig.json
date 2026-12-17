@@ -11,8 +11,8 @@
     "experimentalDecorators": true,
     "useDefineForClassFields": false,
     "noFallthroughCasesInSwitch": false,
-    "types": ["vite/client"],
+    "types": ["vite/client", "node"],
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src/**/*.ts", "vite.config.ts"]
+  "include": ["src/**/*.ts", "plugins/**/*.ts", "vite.config.ts"]
 }

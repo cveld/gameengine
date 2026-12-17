@@ -1,0 +1,16 @@
+{
+  "id": "memory",
+  "title": "Geheugenspel",
+  "description": "Test je geheugen, samen met anderen live",
+  "icon": {
+    "bootstrap": "bi-grid-3x3-gap-fill"
+  },
+  "order": 20,
+  "route": "/memory",
+  "pages": [
+    {
+      "route": "/memory",
+      "html": "pages/index.html"
+    }
+  ]
+}

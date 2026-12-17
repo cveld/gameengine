@@ -1,0 +1,18 @@
+{
+  "id": "maze-rooms",
+  "title": "Dungeon Maze - Kamers",
+  "description": "Zoek je weg van kamer naar kamer, langs duivels en diamanten",
+  "icon": {
+    "bootstrap": "bi-door-open-fill"
+  },
+  "order": 50,
+  "route": "/maze-rooms",
+  "assets": {
+    "dir": "public"
+  },
+  "embed": {
+    "src": "/assets/maze-rooms/index.html",
+    "layout": "boxed",
+    "frameClass": "maze-rooms-frame"
+  }
+}

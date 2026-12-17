@@ -1,0 +1,22 @@
+/* Marble Race always fills the viewport above the version footer. */
+.marble-race-frame-fit {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - var(--build-version-height, 42px));
+  min-height: 520px;
+  background: #cfdcee;
+}
+.marble-race-frame-fit > .marble-race-frame {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto !important;
+}
+/* Page-filling fallback for browsers without element fullscreen (iPhone Safari). */
+.marble-race-frame-fit.immersive {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+}

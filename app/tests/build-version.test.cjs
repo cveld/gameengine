@@ -39,16 +39,16 @@ test("Prepared CI metadata survives a builder without Git and both pages receive
     const version = resolveVersion(root, {}, () => { throw new Error("Git unavailable"); });
     fs.writeFileSync(index, marker);
     fs.writeFileSync(orbitIndex, marker + '<script src="xr.js"></script><link href="style.css"><a href="LICENSE">License</a>');
-    stampBuild(root, version);
+    stampBuild(root, version, ["assets/orbit/index.html"]);
     const stampedOrbit = fs.readFileSync(orbitIndex, "utf8");
     assert.ok(stampedOrbit.startsWith(fs.readFileSync(index, "utf8")));
     assert.ok(stampedOrbit.includes(`src="xr.js?v=${commit}"`));
     assert.ok(stampedOrbit.includes(`href="style.css?v=${commit}"`));
     assert.ok(stampedOrbit.includes('href="LICENSE"'));
-    stampBuild(root, version);
+    stampBuild(root, version, ["assets/orbit/index.html"]);
     assert.equal(fs.readFileSync(orbitIndex, "utf8"), stampedOrbit);
     fs.writeFileSync(orbitIndex, "missing marker");
-    assert.throws(() => stampBuild(root, { commit: "f".repeat(40), dirty: false }));
+    assert.throws(() => stampBuild(root, { commit: "f".repeat(40), dirty: false }, ["assets/orbit/index.html"]));
     assert.ok(fs.readFileSync(index, "utf8").includes(commit), "Do not partly restamp a failed build");
   } finally {
     // Only explicitly created files/directories are removed, without recursive deletion.

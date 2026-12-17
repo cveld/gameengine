@@ -1,0 +1,7 @@
+/* Orbit Catch: below 900px a tall frame (wide screens use .fit-stage). */
+@media (max-width: 899.98px) {
+  .orbit-catch-frame {
+    height: 85vh;
+    min-height: 640px;
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "id": "orbit-catch",
+  "title": "Orbit Catch — catch falling objects in WebXR",
+  "description": "",
+  "icon": {
+    "bootstrap": "bi-stars"
+  },
+  "order": 85,
+  "route": "/orbit/catch",
+  "hidden": true,
+  "assets": {
+    "dir": "public"
+  },
+  "embed": {
+    "src": "/assets/orbit-catch/index.html",
+    "layout": "fit",
+    "frameClass": "orbit-catch-frame",
+    "allow": "fullscreen; xr-spatial-tracking",
+    "back": {
+      "message": "orbit:back",
+      "target": "/orbit"
+    }
+  }
+}

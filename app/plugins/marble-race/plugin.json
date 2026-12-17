@@ -1,0 +1,24 @@
+{
+  "id": "marble-race",
+  "title": "Marble Race",
+  "description": "Twelve marbles race through a 3D obstacle course. Pick your favourite and see who wins!",
+  "icon": {
+    "emoji": "🏁"
+  },
+  "order": 90,
+  "route": "/marble-race",
+  "assets": {
+    "dir": "public"
+  },
+  "embed": {
+    "src": "/assets/marble-race/index.html",
+    "layout": "fit",
+    "frameClass": "marble-race-frame",
+    "allow": "fullscreen",
+    "back": {
+      "message": "marble:back",
+      "target": "/"
+    },
+    "immersiveMessage": "marble:immersive"
+  }
+}
