@@ -7,7 +7,8 @@ const path = require("node:path");
 const load = require("../../../tests/helpers/load-typescript.cjs");
 
 const logic = load(path.join(__dirname, "..", "src", "sudoku.logic.ts"));
-const { generatePuzzle, countSolutions, Round, supersedes, GIVENS, POINTS_CORRECT, POINTS_MISTAKE } = logic;
+const { generatePuzzle, countSolutions, Round, supersedes, GIVENS, POINTS_CORRECT, POINTS_MISTAKE, PEERS, cornerSlot } = logic;
+const { UndoStack } = load(path.join(__dirname, "..", "src", "sudoku.undo.ts"));
 
 const isValidSolution = grid =>
   grid.length === 81 && Array.from({ length: 9 }, (_, i) => i).every(i => {
@@ -117,4 +118,130 @@ test("newer rounds supersede older ones; equal counters tie-break on the seed", 
   assert.equal(supersedes({ n: 2, seed: 1 }, { n: 2, seed: 5 }), true);
   assert.equal(supersedes({ n: 2, seed: 5 }, { n: 2, seed: 1 }), false);
   assert.equal(supersedes({ n: 2, seed: 5 }, { n: 2, seed: 5 }), false);
+});
+
+// --- Free entry -------------------------------------------------------------------
+
+const firstEmpty = round => round.puzzle.givens.findIndex(d => d === 0);
+const wrongDigit = (round, cell) => (round.puzzle.solution[cell] % 9) + 1;
+
+test("free entry: wrong digits stay on the board, correct ones lock the cell", () => {
+  const round = new Round(1, 5, "easy", "free");
+  const cell = firstEmpty(round), right = round.puzzle.solution[cell], wrong = wrongDigit(round, cell);
+  assert.equal(round.applyFill(cell, wrong, "ann", 10), "wrong");
+  assert.equal(round.value(cell), wrong);
+  assert.equal(round.isWrong(cell), true);
+  assert.equal(round.isLocked(cell), false);
+  assert.equal(round.claimedBy(cell), "ann");
+  // A later digit replaces a wrong one, whoever placed it; an erasure empties the cell.
+  const other = [1, 2, 3, 4, 5, 6, 7, 8, 9].find(d => d !== right && d !== wrong);
+  assert.equal(round.applyFill(cell, other, "bob", 20), "wrong");
+  assert.equal(round.claimedBy(cell), "bob");
+  assert.equal(round.applyFill(cell, 0, "ann", 30), "erased");
+  assert.equal(round.value(cell), 0);
+  // The right digit wins and locks, even when it arrives with an older timestamp than a wrong one.
+  assert.equal(round.applyFill(cell, wrong, "bob", 100), "wrong");
+  assert.equal(round.applyFill(cell, right, "ann", 50), "correct");
+  assert.equal(round.value(cell), right);
+  assert.equal(round.isLocked(cell), true);
+  assert.equal(round.applyFill(cell, wrong, "bob", 200), "wrong");
+  assert.equal(round.applyFill(cell, 0, "bob", 300), "erased");
+  assert.equal(round.value(cell), right, "a locked cell cannot be overwritten or erased");
+  assert.deepEqual(round.scores(), [{ clientId: "ann", correct: 1, mistakes: 0, points: POINTS_CORRECT }], "no penalty in free entry");
+});
+
+test("erasing needs free entry, and givens never change", () => {
+  const check = new Round(1, 5, "easy", "check");
+  assert.equal(check.applyFill(firstEmpty(check), 0, "ann", 1), "ignored");
+  const free = new Round(1, 5, "easy", "free");
+  const given = free.puzzle.givens.findIndex(d => d !== 0);
+  assert.equal(free.applyFill(given, 0, "ann", 1), "ignored");
+  assert.equal(free.applyFill(given, 5, "ann", 1), "ignored");
+});
+
+test("free entry converges whatever order the messages arrive in", () => {
+  const base = new Round(1, 5, "easy", "free");
+  const cell = firstEmpty(base), right = base.puzzle.solution[cell], wrong = wrongDigit(base, cell);
+  const ops = [[wrong, "ann", 10], [0, "bob", 20], [right, "cy", 30], [wrong, "bob", 40], [right, "ann", 25], [0, "cy", 50]];
+  const permutations = items => items.length <= 1 ? [items] : items.flatMap((x, i) => permutations([...items.slice(0, i), ...items.slice(i + 1)]).map(rest => [x, ...rest]));
+  const outcomes = new Set();
+  for (const order of permutations(ops)) {
+    const round = new Round(1, 5, "easy", "free");
+    for (const [digit, by, ts] of order) round.applyFill(cell, digit, by, ts);
+    outcomes.add(JSON.stringify([round.value(cell), round.claimedBy(cell)]));
+  }
+  assert.deepEqual([...outcomes], [JSON.stringify([right, "ann"])], "the earliest correct digit, in all 720 orders");
+  // Without a correct digit the latest entry wins.
+  const noRight = new Set();
+  for (const order of permutations(ops.filter(([d]) => d !== right))) {
+    const round = new Round(1, 5, "easy", "free");
+    for (const [digit, by, ts] of order) round.applyFill(cell, digit, by, ts);
+    noRight.add(JSON.stringify([round.value(cell), round.claimedBy(cell)]));
+  }
+  assert.deepEqual([...noRight], [JSON.stringify([0, undefined])], "the latest entry, here the erasure by cy");
+});
+
+test("snapshots: free entry carries wrong digits, check mode refuses them, old three-element claims still work", () => {
+  const free = new Round(1, 5, "easy", "free");
+  const cell = firstEmpty(free), right = free.puzzle.solution[cell], wrong = wrongDigit(free, cell);
+  free.applyFill(cell, wrong, "ann", 1);
+  const copy = new Round(1, 5, "easy", "free");
+  copy.merge(JSON.parse(JSON.stringify(free.snapshot())));
+  assert.equal(copy.value(cell), wrong);
+  const check = new Round(1, 5, "easy", "check");
+  check.merge(free.snapshot());
+  assert.equal(check.value(cell), 0, "check mode takes no wrong digits");
+  check.merge({ claims: [[cell, "bob", 7]], mistakes: [] });
+  assert.equal(check.value(cell), right, "[cell, by, ts] means the solution digit");
+  check.merge({ claims: [[cell, "x", 1, 12], [cell, "x", 1, -1], [cell, 5, 1, 3], ["no", "x", 1, 3]], mistakes: [[7, 3]] });
+  assert.equal(check.scores().length, 1);
+});
+
+test("conflictsWith sees placed digits in the row, column and box", () => {
+  assert.ok(PEERS.every(p => p.length === 20));
+  const round = new Round(1, 5, "easy", "free");
+  const given = round.puzzle.givens.findIndex(d => d !== 0);
+  const digit = round.puzzle.givens[given];
+  const peer = PEERS[given].find(c => !round.puzzle.givens[c]);
+  assert.equal(round.conflictsWith(peer, digit), true);
+  assert.equal(round.conflictsWith(given, digit), false, "a cell is not its own peer");
+  assert.equal(round.conflictsWith(peer, round.puzzle.solution[peer]), false, "the solution digit never clashes with a given");
+});
+
+test("corner notes alternate left and right from the top down and never use the middle", () => {
+  for (let count = 1; count <= 9; count++) {
+    const slots = Array.from({ length: count }, (_, i) => cornerSlot(i, count));
+    slots.forEach((slot, i) => assert.equal(slot.side, i % 2 === 0 ? "left" : "right"));
+    for (let i = 1; i < count; i++) assert.ok(slots[i].top >= slots[i - 1].top, "top to bottom");
+    assert.ok(slots.every(slot => slot.top >= 10 && slot.top <= 90));
+  }
+  assert.deepEqual([0, 1, 2, 3].map(i => cornerSlot(i, 4)), [
+    { side: "left", top: 16 }, { side: "right", top: 16 }, { side: "left", top: 84 }, { side: "right", top: 84 }]);
+  assert.deepEqual(cornerSlot(0, 1), { side: "left", top: 16 });
+  assert.equal(cornerSlot(2, 3).top, 84);
+});
+
+test("undo and redo replay a player's actions and skip the ones that no longer apply", () => {
+  const log = [];
+  const action = (name, ok = true) => ({ undo: () => (log.push("undo " + name), ok), redo: () => (log.push("redo " + name), ok) });
+  const stack = new UndoStack();
+  assert.equal(stack.undo(), false);
+  stack.push(action("a")); stack.push(action("b", false)); stack.push(action("c"));
+  assert.equal(stack.canUndo, true);
+  assert.equal(stack.undo(), true);                       // c
+  assert.equal(stack.undo(), true);                       // b fails, a works
+  assert.deepEqual(log, ["undo c", "undo b", "undo a"]);
+  assert.equal(stack.undo(), false);
+  assert.equal(stack.redo(), true);                       // a
+  assert.equal(stack.redo(), true);                       // c (b was dropped)
+  assert.equal(stack.redo(), false);
+  stack.undo();
+  stack.push(action("d"));
+  assert.equal(stack.canRedo, false, "a new action forgets what could be redone");
+  stack.clear();
+  assert.equal(stack.canUndo || stack.canRedo, false);
+  for (let i = 0; i < 600; i++) stack.push(action("x" + i));
+  let undone = 0;
+  while (stack.undo()) undone++;
+  assert.equal(undone, 500, "history is capped");
 });

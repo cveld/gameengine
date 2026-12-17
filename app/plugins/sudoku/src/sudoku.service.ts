@@ -1,7 +1,14 @@
 import { UserType } from "@/engine/messages";
 import { Emitter, newId, Value } from "@/engine/observable";
 import { signalr } from "@/engine/signalr";
-import { isDifficulty, Round, supersedes, type Difficulty, type RoundId, type Snapshot } from "./sudoku.logic";
+import { Round, supersedes, type Difficulty, type FillResult, type RuleMode } from "./sudoku.logic";
+import {
+  cleanNewGame, cleanPlayer, cleanRoundId, cleanSnapshot, isId, isInt, MAX_NAME_LENGTH,
+  type AnnouncePayload, type FillFeedback, type FillPayload, type NewGamePayload, type SudokuPlayer, type SyncPayload
+} from "./sudoku.wire";
+import type { SavedSession } from "./sudoku.session";
+
+export type { FillFeedback, SudokuPlayer };
 
 // Namespaced SignalR message types for Multiplayer Sudoku. Every message carries
 // the room code in `gameid`; handlers ignore other rooms and our own messages.
@@ -18,61 +25,6 @@ export const SudokuOps = {
 const HEARTBEAT_MS = 5000;
 const PEER_TIMEOUT_MS = 15000;
 const FIRST_ROUND_DELAY_MS = 1500;
-const MAX_NAME_LENGTH = 20;
-
-export interface SudokuPlayer {
-  clientId: string;
-  name: string;
-  joinedAt: number;
-}
-
-interface AnnouncePayload extends SudokuPlayer {
-  round?: RoundId;
-}
-
-interface NewGamePayload extends RoundId {
-  difficulty: Difficulty;
-}
-
-interface SyncPayload extends NewGamePayload {
-  snapshot: Snapshot;
-  players: SudokuPlayer[];
-}
-
-interface FillPayload extends RoundId {
-  clientId: string;
-  cell: number;
-  digit: number;
-  ts: number;
-}
-
-export interface FillFeedback {
-  cell: number;
-  ok: boolean;
-  /** Fill made by this client (as opposed to a remote player). */
-  mine: boolean;
-}
-
-const isInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
-const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 64;
-
-function cleanPlayer(value: unknown): SudokuPlayer | undefined {
-  const p = value as Partial<SudokuPlayer> | undefined;
-  if (!p || !isId(p.clientId) || typeof p.name !== "string" || !isInt(p.joinedAt)) return undefined;
-  return { clientId: p.clientId, name: p.name.trim().substring(0, MAX_NAME_LENGTH) || "Player", joinedAt: p.joinedAt };
-}
-
-function cleanRoundId(value: unknown): RoundId | undefined {
-  const r = value as Partial<RoundId> | undefined;
-  if (!r || !isInt(r.n) || r.n < 0 || r.n > 1e9 || !isInt(r.seed) || r.seed < 0 || r.seed > 0xffffffff) return undefined;
-  return { n: r.n, seed: r.seed };
-}
-
-function cleanNewGame(value: unknown): NewGamePayload | undefined {
-  const id = cleanRoundId(value);
-  const difficulty = (value as Partial<NewGamePayload>).difficulty;
-  return id && isDifficulty(difficulty) ? { ...id, difficulty } : undefined;
-}
 
 /**
  * A Sudoku room on top of the shared SignalR client. There is no server state:
@@ -81,7 +33,8 @@ function cleanNewGame(value: unknown): NewGamePayload | undefined {
  * answers within a moment it starts a provisional first puzzle itself.
  */
 export class SudokuService {
-  readonly clientId = newId();
+  /** Fixed for a browser's room session (restored from storage after a page change). */
+  clientId = newId();
   room?: string;
   name = "";
   round?: Round;
@@ -150,17 +103,26 @@ export class SudokuService {
     return clientId === this.clientId || this.online.has(clientId);
   }
 
-  join(room: string, name: string): void {
+  join(room: string, name: string, restore?: SavedSession): void {
     this.leave();
     this.room = room;
     this.name = name.trim().substring(0, MAX_NAME_LENGTH);
-    this.joinedAt = Date.now();
+    this.joinedAt = restore?.joinedAt ?? Date.now();
+    if (restore) this.clientId = restore.clientId;
     this.round = undefined;
     this.players.clear();
     this.lastSeen.clear();
     this.online.clear();
     this.cursors.clear();
+    for (const player of restore?.players ?? []) this.players.set(player.clientId, player);
     this.players.set(this.clientId, { clientId: this.clientId, name: this.name, joinedAt: this.joinedAt });
+    if (restore) {
+      // Back in the room after a page change: continue the puzzle we left. Other
+      // players' newer state (or a newer puzzle) replaces this when they answer.
+      this.round = new Round(restore.round.n, restore.round.seed, restore.round.difficulty, restore.round.mode);
+      this.round.merge(restore.snapshot);
+      this.roundChanged.emit();
+    }
     this.hello();
     this.timer = window.setInterval(() => this.tick(), 1000);
     this.changed();
@@ -176,24 +138,39 @@ export class SudokuService {
     this.changed();
   }
 
-  newGame(difficulty: Difficulty): void {
+  newGame(difficulty: Difficulty, mode: RuleMode): void {
     if (!this.room) return;
-    const game: NewGamePayload = { n: (this.round?.n ?? 0) + 1, seed: Math.floor(Math.random() * 0x100000000), difficulty };
+    const game: NewGamePayload = { n: (this.round?.n ?? 0) + 1, seed: Math.floor(Math.random() * 0x100000000), difficulty, mode };
     this.adopt(game);
     this.send(SudokuOps.newGame, game);
   }
 
-  /** Tries `digit` in `cell`; returns false when the cell cannot be filled. */
-  fill(cell: number, digit: number): boolean {
+  /**
+   * Tries `digit` in `cell` (0 erases a wrong digit in free mode). Returns the
+   * outcome, or undefined when nothing could be done (locked cell, nothing to erase).
+   */
+  fill(cell: number, digit: number): FillResult | undefined {
     const round = this.round;
-    if (!round || round.value(cell) !== 0) return false;
+    if (!round || round.isLocked(cell)) return undefined;
+    if (digit === 0 && (round.mode !== "free" || round.value(cell) === 0)) return undefined;
     const ts = Date.now();
     const result = round.applyFill(cell, digit, this.clientId, ts);
-    if (result === "ignored") return false;
+    if (result === "ignored") return undefined;
     this.send(SudokuOps.fill, { n: round.n, seed: round.seed, clientId: this.clientId, cell, digit, ts } satisfies FillPayload);
-    this.feedback.emit({ cell, ok: result === "correct", mine: true });
+    this.feedback.emit({ cell, ok: result !== "wrong", mine: true });
     this.changed();
-    return true;
+    return result;
+  }
+
+  /** What to keep so the same puzzle can be resumed after leaving the page. */
+  session(): Omit<SavedSession, "marks" | "savedAt"> | undefined {
+    const round = this.round;
+    if (!this.room || !round) return undefined;
+    return {
+      room: this.room, name: this.name, clientId: this.clientId, joinedAt: this.joinedAt,
+      round: { n: round.n, seed: round.seed, difficulty: round.difficulty, mode: round.mode },
+      snapshot: round.snapshot(), players: [...this.players.values()]
+    };
   }
 
   selectCell(cell: number): void {
@@ -207,7 +184,7 @@ export class SudokuService {
     const now = Date.now();
     if (!this.round && this.client.connected && now - this.joinedAt > FIRST_ROUND_DELAY_MS) {
       // Nobody answered our sync request: start the first (provisional) puzzle.
-      const game: NewGamePayload = { n: 0, seed: Math.floor(Math.random() * 0x100000000), difficulty: "medium" };
+      const game: NewGamePayload = { n: 0, seed: Math.floor(Math.random() * 0x100000000), difficulty: "medium", mode: "check" };
       this.adopt(game);
       this.send(SudokuOps.newGame, game);
     }
@@ -243,6 +220,7 @@ export class SudokuService {
       n: round.n,
       seed: round.seed,
       difficulty: round.difficulty,
+      mode: round.mode,
       snapshot: round.snapshot(),
       players: [...this.players.values()]
     });
@@ -300,12 +278,8 @@ export class SudokuService {
       if (player && player.clientId !== this.clientId && !this.players.has(player.clientId)) this.players.set(player.clientId, player);
     }
     this.adopt(game);
-    if (this.round && this.round.n === game.n && this.round.seed === game.seed) {
-      const snapshot = payload.snapshot;
-      if (snapshot && Array.isArray(snapshot.claims) && Array.isArray(snapshot.mistakes)) {
-        this.round.merge({ claims: snapshot.claims.slice(0, 81), mistakes: snapshot.mistakes.slice(0, 32) });
-      }
-    }
+    const snapshot = cleanSnapshot(payload.snapshot);
+    if (snapshot && this.round && this.round.n === game.n && this.round.seed === game.seed) this.round.merge(snapshot);
     this.changed();
   }
 
@@ -316,14 +290,14 @@ export class SudokuService {
     if (!isId(payload.clientId) || !isInt(payload.cell) || !isInt(payload.digit) || !isInt(payload.ts)) return;
     const result = this.round.applyFill(payload.cell, payload.digit, payload.clientId, payload.ts);
     if (result === "ignored") return;
-    this.feedback.emit({ cell: payload.cell, ok: result === "correct", mine: false });
+    this.feedback.emit({ cell: payload.cell, ok: result !== "wrong", mine: false });
     this.changed();
   }
 
   /** Switches to `game` when it replaces the current round (or there is none). */
   private adopt(game: NewGamePayload) {
     if (this.round && !supersedes(game, this.round)) return;
-    this.round = new Round(game.n, game.seed, game.difficulty);
+    this.round = new Round(game.n, game.seed, game.difficulty, game.mode);
     this.cursors.clear();
     this.roundChanged.emit();
     this.changed();

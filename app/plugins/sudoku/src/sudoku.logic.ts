@@ -12,6 +12,18 @@ export const CELLS = 81;
 export const POINTS_CORRECT = 10;
 export const POINTS_MISTAKE = 5;
 
+/**
+ * How digits are judged. "check": a wrong digit is refused at once (-5 points)
+ * and never stays on the board. "free": any digit is placed, like on paper (or
+ * in SudokuPad); wrong digits stay until someone changes them and only the
+ * optional hints show them. Chosen per puzzle by whoever starts it.
+ */
+export type RuleMode = "check" | "free";
+export const RULE_MODES: readonly RuleMode[] = ["check", "free"];
+export function isRuleMode(value: unknown): value is RuleMode {
+  return value === "check" || value === "free";
+}
+
 export const rowOf = (cell: number) => Math.floor(cell / 9);
 export const colOf = (cell: number) => cell % 9;
 export const boxOf = (cell: number) => Math.floor(rowOf(cell) / 3) * 3 + Math.floor(colOf(cell) / 3);
@@ -23,6 +35,17 @@ export function isDifficulty(value: unknown): value is Difficulty {
 /** True when two different cells share a row, column or box. */
 export function sees(a: number, b: number): boolean {
   return a !== b && (rowOf(a) === rowOf(b) || colOf(a) === colOf(b) || boxOf(a) === boxOf(b));
+}
+
+/** For every cell, the 20 other cells in its row, column or box. */
+export const PEERS: readonly (readonly number[])[] = Array.from({ length: CELLS }, (_, a) =>
+  Array.from({ length: CELLS }, (_, b) => b).filter(b => sees(a, b)));
+
+/** Where the n-th of `count` corner marks goes: alternating left/right, row by row from top to bottom, never in the middle column. */
+export function cornerSlot(index: number, count: number): { side: "left" | "right"; top: number } {
+  const rows = Math.ceil(count / 2);
+  const row = Math.floor(index / 2);
+  return { side: index % 2 === 0 ? "left" : "right", top: rows === 1 ? 16 : 16 + (row * 68) / (rows - 1) };
 }
 
 // --- Seeded generator ---------------------------------------------------------
@@ -162,20 +185,23 @@ export function supersedes(a: RoundId, b: RoundId): boolean {
   return a.n > b.n || (a.n === b.n && a.seed < b.seed);
 }
 
-export interface Claim {
+/** What a player put in a cell. `digit` 0 means "erased" (free mode only). */
+export interface Entry {
   by: string;
   ts: number;
+  digit: number;
 }
 
-export type ClaimEntry = [cell: number, by: string, ts: number];
+/** [cell, by, ts, digit]; `digit` is missing in older messages and then means the solution digit. */
+export type EntryRecord = [cell: number, by: string, ts: number, digit?: number];
 export type MistakeEntry = [by: string, count: number];
 
 export interface Snapshot {
-  claims: ClaimEntry[];
+  claims: EntryRecord[];
   mistakes: MistakeEntry[];
 }
 
-export type FillResult = "correct" | "wrong" | "ignored";
+export type FillResult = "correct" | "wrong" | "erased" | "ignored";
 
 export interface Score {
   clientId: string;
@@ -184,22 +210,23 @@ export interface Score {
   points: number;
 }
 
-const earlier = (a: Claim, b: Claim) => a.ts < b.ts || (a.ts === b.ts && a.by < b.by);
-
 /**
- * One puzzle played by a whole room. Every player may fill any empty cell: a
- * correct digit claims the cell for that player (the cell is then locked), a
- * wrong digit only counts as a mistake. Both outcomes are derived from the
- * solution, so clients agree without a server. When two players claim the same
- * cell at once, the earlier timestamp wins (ties: the lower client id), which
- * makes the state converge whatever order the messages arrive in.
+ * One puzzle played by a whole room. Every player may fill any cell that is not
+ * locked; the outcome is derived from the solution, so clients agree without a
+ * server. Each cell holds at most one entry and all clients keep the same one,
+ * whatever order the messages arrive in, by one total order per cell:
+ *  1. a correct digit beats everything else and locks the cell;
+ *  2. among correct digits the earliest wins (ties: the lower client id);
+ *  3. among other entries (wrong digits, erasures) the latest wins (same tie-break).
+ * In "check" mode only correct digits are ever accepted; wrong ones count as
+ * mistakes instead. In "free" mode wrong digits are placed like any other.
  */
 export class Round {
   readonly puzzle: Puzzle;
-  private claims = new Map<number, Claim>();
+  private entries = new Map<number, Entry>();
   private mistakes = new Map<string, number>();
 
-  constructor(readonly n: number, readonly seed: number, readonly difficulty: Difficulty) {
+  constructor(readonly n: number, readonly seed: number, readonly difficulty: Difficulty, readonly mode: RuleMode = "check") {
     this.puzzle = generatePuzzle(seed, difficulty);
   }
 
@@ -211,61 +238,111 @@ export class Round {
     return this.puzzle.givens[cell] !== 0;
   }
 
-  /** The digit shown in a cell: a given, a claimed cell's solution digit, or 0. */
+  /** The digit shown in a cell: a given, the entry, or 0. */
   value(cell: number): number {
-    if (this.puzzle.givens[cell]) return this.puzzle.givens[cell];
-    return this.claims.has(cell) ? this.puzzle.solution[cell] : 0;
+    return this.puzzle.givens[cell] || this.entries.get(cell)?.digit || 0;
   }
 
+  /** The player whose digit is in the cell (undefined for givens and empty cells). */
   claimedBy(cell: number): string | undefined {
-    return this.claims.get(cell)?.by;
+    const entry = this.entries.get(cell);
+    return entry && entry.digit ? entry.by : undefined;
   }
 
+  /** A given or a correct digit: nobody can change it any more. */
+  isLocked(cell: number): boolean {
+    return this.isGiven(cell) || this.isCorrect(cell);
+  }
+
+  /** The cell shows the right digit (givens included). */
+  isCorrect(cell: number): boolean {
+    return this.value(cell) === this.puzzle.solution[cell];
+  }
+
+  /** The cell shows a digit that is not the solution (only possible in free mode). */
+  isWrong(cell: number): boolean {
+    const v = this.value(cell);
+    return v !== 0 && v !== this.puzzle.solution[cell];
+  }
+
+  /** The 81 visible digits (0 = empty). */
+  values(): number[] {
+    return Array.from({ length: CELLS }, (_, c) => this.value(c));
+  }
+
+  /** Does a placed digit in a row, column or box of `cell` already use `digit`? */
+  conflictsWith(cell: number, digit: number): boolean {
+    return PEERS[cell].some(p => this.value(p) === digit);
+  }
+
+  /** Cells with a digit. */
   filledCount(): number {
     let n = 0;
     for (let c = 0; c < CELLS; c++) if (this.value(c)) n++;
     return n;
   }
 
-  isComplete(): boolean {
-    return this.filledCount() === CELLS;
+  /** Cells with the right digit. */
+  correctCount(): number {
+    let n = 0;
+    for (let c = 0; c < CELLS; c++) if (this.isCorrect(c)) n++;
+    return n;
   }
 
-  /** Applies a player's attempt. Out-of-range input and given cells are ignored. */
+  isComplete(): boolean {
+    return this.correctCount() === CELLS;
+  }
+
+  /** Applies a player's attempt; digit 0 erases (free mode). Out-of-range input and locked cells are ignored. */
   applyFill(cell: number, digit: number, by: string, ts: number): FillResult {
     if (!Number.isInteger(cell) || cell < 0 || cell >= CELLS) return "ignored";
-    if (!Number.isInteger(digit) || digit < 1 || digit > 9) return "ignored";
-    if (this.isGiven(cell)) return "ignored";
-    if (digit !== this.puzzle.solution[cell]) {
+    if (!Number.isInteger(digit) || digit < 0 || digit > 9 || typeof by !== "string" || !Number.isInteger(ts)) return "ignored";
+    if (this.isGiven(cell) || (digit === 0 && this.mode !== "free")) return "ignored";
+    const correct = digit === this.puzzle.solution[cell];
+    if (this.mode === "check" && !correct) {
       this.mistakes.set(by, (this.mistakes.get(by) ?? 0) + 1);
       return "wrong";
     }
-    this.claim(cell, { by, ts });
-    return "correct";
+    this.place(cell, { by, ts, digit });
+    return digit === 0 ? "erased" : correct ? "correct" : "wrong";
   }
 
-  private claim(cell: number, claim: Claim): void {
-    const existing = this.claims.get(cell);
-    if (!existing || earlier(claim, existing)) this.claims.set(cell, claim);
+  /** Does entry `a` take the cell instead of `b`? A strict total order, see the class comment. */
+  private precedes(cell: number, a: Entry, b: Entry): boolean {
+    const solution = this.puzzle.solution[cell];
+    const aCorrect = a.digit === solution, bCorrect = b.digit === solution;
+    if (aCorrect !== bCorrect) return aCorrect;
+    if (a.ts !== b.ts) return aCorrect ? a.ts < b.ts : a.ts > b.ts;
+    return a.by !== b.by ? a.by < b.by : a.digit < b.digit;
+  }
+
+  private place(cell: number, entry: Entry): void {
+    const existing = this.entries.get(cell);
+    if (!existing || this.precedes(cell, entry, existing)) this.entries.set(cell, entry);
   }
 
   snapshot(): Snapshot {
     return {
-      claims: [...this.claims].map(([cell, c]): ClaimEntry => [cell, c.by, c.ts]),
+      claims: [...this.entries].map(([cell, e]): EntryRecord => [cell, e.by, e.ts, e.digit]),
       mistakes: [...this.mistakes]
     };
   }
 
-  /** Merges what another player knows: earliest claim per cell, highest mistake count per player. */
+  /** Merges what another player knows. Garbage is skipped. */
   merge(snapshot: Snapshot): void {
-    for (const [cell, by, ts] of snapshot.claims) {
-      if (Number.isInteger(cell) && cell >= 0 && cell < CELLS && !this.isGiven(cell)) this.claim(cell, { by, ts });
+    for (const [cell, by, ts, digit = this.puzzle.solution[cell]] of snapshot.claims) {
+      if (!Number.isInteger(cell) || cell < 0 || cell >= CELLS || this.isGiven(cell)) continue;
+      if (typeof by !== "string" || by.length > 64 || !Number.isInteger(ts) || !Number.isInteger(digit) || digit < 0 || digit > 9) continue;
+      // Wrong digits and erasures only exist in free mode.
+      if (this.mode === "check" && digit !== this.puzzle.solution[cell]) continue;
+      this.place(cell, { by, ts, digit });
     }
     for (const [by, count] of snapshot.mistakes) {
-      if (Number.isInteger(count) && count > (this.mistakes.get(by) ?? 0)) this.mistakes.set(by, count);
+      if (typeof by === "string" && Number.isInteger(count) && count > (this.mistakes.get(by) ?? 0)) this.mistakes.set(by, count);
     }
   }
 
+  /** Points: +10 per cell that shows the right digit (for the player who put it there), -5 per mistake in check mode. */
   scores(): Score[] {
     const byPlayer = new Map<string, Score>();
     const entry = (clientId: string) => {
@@ -273,7 +350,7 @@ export class Round {
       if (!s) byPlayer.set(clientId, (s = { clientId, correct: 0, mistakes: 0, points: 0 }));
       return s;
     };
-    for (const claim of this.claims.values()) entry(claim.by).correct++;
+    for (const [cell, e] of this.entries) if (e.digit && e.digit === this.puzzle.solution[cell]) entry(e.by).correct++;
     for (const [by, count] of this.mistakes) entry(by).mistakes = count;
     for (const s of byPlayer.values()) s.points = Math.max(0, s.correct * POINTS_CORRECT - s.mistakes * POINTS_MISTAKE);
     return [...byPlayer.values()];
