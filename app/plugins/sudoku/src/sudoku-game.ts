@@ -4,18 +4,17 @@ import { PageElement } from "@/engine/element";
 import { profile } from "@/engine/profile";
 import { signalr } from "@/engine/signalr";
 import { readJson, writeJson } from "@/engine/storage";
-import {
-  cornerSlot, CELLS, colOf, DIFFICULTIES, RULE_MODES, rowOf, sees, type Difficulty, type Round, type RuleMode
-} from "./sudoku.logic";
+import { cornerSlot, DIFFICULTIES, RULE_MODES, SIZES, type Difficulty, type Round, type RuleMode, type Size } from "./sudoku.logic";
+import { SERIES_LENGTHS, START_MODES, type SeriesLength, type Setup, type StartMode } from "./sudoku.series";
 import { clearSession, loadSession, saveSession, type MarkRecord, type SavedMarks, type SavedSession } from "./sudoku.session";
-import { SudokuService, type FillFeedback } from "./sudoku.service";
+import { LobbyService, SudokuService, type FillFeedback, type LobbyGame } from "./sudoku.service";
 import { UndoStack, type UndoAction } from "./sudoku.undo";
 import "./sudoku.css";
 
 // One color per player, assigned by join order (the same on every screen).
 const PLAYER_COLORS = ["#0d6efd", "#d63384", "#198754", "#fd7e14", "#6f42c1", "#0aa2c0", "#dc3545", "#8d6e63"];
-/** The coloring palette (like SudokuPad): digits 1-9 pick these in color mode. */
-export const PAINT = ["#d3d7dd", "#9fd8a1", "#f4a6a6", "#f8cf8a", "#f6ec8b", "#8fcff5", "#c7a8ee", "#f3aed6", "#9b9b9b"];
+/** The coloring palette, the colors of SudokuPad: digits 1-9 pick these in color mode (red, orange, yellow / lime, teal, cyan / purple, pink, tan). */
+export const PAINT = ["#e53945", "#f39a34", "#ffd167", "#a1ff73", "#06d7a0", "#46c1e2", "#8f77ff", "#fd71a0", "#d5bdb9"];
 const FEEDBACK_MS = 700;
 const HINTS_KEY = "sudokuHints";
 
@@ -23,6 +22,10 @@ type InputMode = "digit" | "corner" | "centre" | "colour";
 const MODES: InputMode[] = ["digit", "corner", "centre", "colour"];
 const MODE_LABEL: Record<InputMode, string> = { digit: "Digit", corner: "Corner notes", centre: "Centre notes", colour: "Colour" };
 const RULE_LABEL: Record<RuleMode, string> = { check: "Instant check", free: "Free entry" };
+const START_LABEL: Record<StartMode, string> = { free: "Join anytime", together: "Start together" };
+const seriesLabel = (total: number) => (total === 1 ? "1 puzzle" : `Series of ${total}`);
+const sizeLabel = (size: number) => `${size}×${size}`;
+const titleCase = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 /** A player's private marks on one cell. */
 interface Marks {
@@ -37,6 +40,8 @@ interface Hints {
   wrong: boolean;
   /** Mark notes that clash with a digit in the same row, column or box. */
   notes: boolean;
+  /** Take the notes of a digit away from its row, column and box as soon as the digit is placed. */
+  clean: boolean;
 }
 
 const sorted = (set: Set<number>) => [...set].sort((a, b) => a - b);
@@ -45,12 +50,25 @@ const digitFromKey = (event: KeyboardEvent): number => {
   return m ? Number(m[1]) : 0;
 };
 
-/** A cell background for several colors: equal slices of a pie. */
-function paint(colours: Set<number>): string {
-  const list = sorted(colours).map(i => PAINT[i]);
-  if (list.length === 1) return list[0];
-  const slice = 360 / list.length;
-  return `conic-gradient(${list.map((c, i) => `${c} ${i * slice}deg ${(i + 1) * slice}deg`).join(", ")})`;
+/**
+ * A cell background for one or more colors, as in SudokuPad: one color fills the
+ * cell, several are equal pie wedges. The colors are taken in palette order,
+ * counter-clockwise, the first one (lowest in the palette) centred at the bottom.
+ */
+export function paint(colours: Set<number>): string {
+  const list = sorted(colours);
+  if (list.length === 1) return PAINT[list[0]];
+  const width = 360 / list.length;
+  const wedges: { from: number; to: number; color: string }[] = [];
+  list.forEach((index, i) => {
+    const from = (((180 - i * width - width / 2) % 360) + 360) % 360;
+    const to = from + width;
+    const color = PAINT[index];
+    if (to <= 360) wedges.push({ from, to, color });
+    else { wedges.push({ from, to: 360, color }, { from: 0, to: to - 360, color }); }
+  });
+  wedges.sort((a, b) => a.from - b.from);
+  return `conic-gradient(${wedges.map(w => `${w.color} ${w.from}deg ${w.to}deg`).join(", ")})`;
 }
 
 // Multiplayer Sudoku: everyone in a room fills the same grid. Controls follow
@@ -60,6 +78,7 @@ function paint(colours: Set<number>): string {
 @customElement("sudoku-game")
 export class SudokuGame extends PageElement {
   private sudoku = new SudokuService();
+  private lobby = new LobbyService();
   private undo = new UndoStack();
   private marks = new Map<number, Marks>();
 
@@ -77,7 +96,11 @@ export class SudokuGame extends PageElement {
   @state() private entryMode: InputMode = "digit";
   @state() private difficulty: Difficulty = "medium";
   @state() private ruleMode: RuleMode = "check";
-  @state() private hints: Hints = { wrong: false, notes: false, ...readJson<Partial<Hints>>(HINTS_KEY, {}) };
+  // The "create game" form in the lobby.
+  @state() private size: Size = 9;
+  @state() private start: StartMode = "free";
+  @state() private seriesTotal: SeriesLength = 1;
+  @state() private hints: Hints = { wrong: false, notes: false, clean: true, ...readJson<Partial<Hints>>(HINTS_KEY, {}) };
   @state() private menuOpen = false;
   @state() private inviteCopied = false;
   @state() private flash?: FillFeedback;
@@ -91,6 +114,9 @@ export class SudokuGame extends PageElement {
     if (active) this.name = active;
 
     this.watch(this.sudoku.version);
+    this.watch(this.lobby.games);
+    this.lobby.start();
+    this.track(() => this.lobby.stop());
     this.watch(signalr().state);
     this.track(this.sudoku.version.subscribe(() => this.save()));
     this.track(this.sudoku.roundChanged.on(() => {
@@ -104,6 +130,9 @@ export class SudokuGame extends PageElement {
       }
     }));
     this.track(this.sudoku.feedback.on(feedback => {
+      // Another player's digit: your notes of that digit in its row, column and box go (not undoable).
+      const placed = this.sudoku.round?.value(feedback.cell) ?? 0;
+      if (!feedback.mine && placed && this.hints.clean) this.cleanNotes(feedback.cell, placed);
       // Check mode: your own mistakes shake, every claimed cell pops. Free mode
       // gives no such feedback: it would tell right from wrong (the hints do that on request).
       if (this.sudoku.round?.mode === "free" || (!feedback.ok && !feedback.mine)) return;
@@ -166,6 +195,24 @@ export class SudokuGame extends PageElement {
     this.setRoomInUrl(room, replaceUrl);
   }
 
+  /** Creates a game from the lobby form and enters it. */
+  private createGame() {
+    const name = this.name.trim();
+    if (!name) return;
+    const setup: Setup = { size: this.size, start: this.start, seriesTotal: this.seriesTotal, difficulty: this.difficulty, mode: this.ruleMode };
+    profile.setActive(name);
+    this.recent = profile.recent();
+    this.joined = true;
+    this.roomCode = this.sudoku.create(name, setup);
+    this.marks.clear();
+    this.setRoomInUrl(this.roomCode);
+  }
+
+  private joinListed(game: LobbyGame) {
+    this.roomCode = game.code;
+    this.join();
+  }
+
   /** The "Leave room" button: really leave, so the room is not resumed. */
   private exitRoom() {
     this.menu?.close();
@@ -214,7 +261,7 @@ export class SudokuGame extends PageElement {
   private save() {
     const session = this.sudoku.session();
     if (!session) return;
-    saveSession({ ...session, marks: this.serializeMarks(session.round.n + ":" + session.round.seed), savedAt: Date.now() });
+    saveSession({ ...session, marks: this.serializeMarks(this.sudoku.round?.key ?? ""), savedAt: Date.now() });
   }
 
   private serializeMarks(round: string): SavedMarks {
@@ -271,6 +318,15 @@ export class SudokuGame extends PageElement {
     return { undo: () => this.setMarks(cell, before), redo: () => this.setMarks(cell, after) };
   }
 
+  /** Removes the notes of `digit` from the row, column and box of `cell`; returns the undo actions. */
+  private cleanNotes(cell: number, digit: number): (UndoAction | undefined)[] {
+    const geo = this.sudoku.round?.geo;
+    if (!geo) return [];
+    return geo.peers[cell]
+      .filter(p => this.marks.get(p)?.corner.has(digit) || this.marks.get(p)?.centre.has(digit))
+      .map(p => this.editMarks(p, m => { m.corner.delete(digit); m.centre.delete(digit); }));
+  }
+
   /** One undo step for everything a single press changed (several cells may be selected). */
   private record(actions: (UndoAction | undefined)[]) {
     const done = actions.filter((a): a is UndoAction => !!a);
@@ -319,7 +375,11 @@ export class SudokuGame extends PageElement {
     const round = this.sudoku.round;
     if (!round || !this.selection.length) return;
     if (mode === "digit") {
-      this.record(this.targets(c => !round.isLocked(c)).map(c => this.placeDigit(c, digit)));
+      this.record(this.targets(c => !round.isLocked(c)).flatMap(c => {
+        const action = this.placeDigit(c, digit);
+        // Placed (even a wrong digit in free entry): its notes disappear around it, in the same undo step.
+        return round.value(c) === digit && this.hints.clean ? [action, ...this.cleanNotes(c, digit)] : [action];
+      }));
       return;
     }
     // Notes and colors: if every selected cell has the mark, remove it everywhere, else add it everywhere.
@@ -409,7 +469,9 @@ export class SudokuGame extends PageElement {
     if (!this.joined || this.menuOpen || event.metaKey && !event.ctrlKey) return;
     const target = event.target as HTMLElement | null;
     if (target && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return;
-    const digit = digitFromKey(event);
+    const size = this.sudoku.round?.size ?? 9;
+    const pressed = digitFromKey(event);
+    const digit = pressed <= (this.entryMode === "colour" ? PAINT.length : size) ? pressed : 0;
     const key = event.key;
     if (event.ctrlKey && !event.altKey && (key === "z" || key === "Z")) {
       event.shiftKey ? this.doRedo() : this.doUndo();
@@ -427,13 +489,16 @@ export class SudokuGame extends PageElement {
     } else if (key === " ") {
       this.entryMode = MODES[(MODES.indexOf(this.entryMode) + 1) % MODES.length];
     } else if (key.startsWith("Arrow")) {
-      const from = this.selected < 0 ? 40 : this.selected;
-      const row = rowOf(from), col = colOf(from);
-      const next = key === "ArrowUp" ? Math.max(0, row - 1) * 9 + col
-        : key === "ArrowDown" ? Math.min(8, row + 1) * 9 + col
-        : key === "ArrowLeft" ? row * 9 + Math.max(0, col - 1)
-        : row * 9 + Math.min(8, col + 1);
-      this.select(this.selected < 0 ? 40 : next, event.shiftKey && this.selected >= 0 ? "add" : "replace");
+      const geo = this.sudoku.round?.geo;
+      if (!geo) return;
+      const middle = Math.floor(geo.cells / 2);
+      const from = this.selected < 0 ? middle : this.selected;
+      const row = geo.rowOf(from), col = geo.colOf(from), last = geo.size - 1;
+      const next = key === "ArrowUp" ? Math.max(0, row - 1) * geo.size + col
+        : key === "ArrowDown" ? Math.min(last, row + 1) * geo.size + col
+        : key === "ArrowLeft" ? row * geo.size + Math.max(0, col - 1)
+        : row * geo.size + Math.min(last, col + 1);
+      this.select(this.selected < 0 ? middle : next, event.shiftKey && this.selected >= 0 ? "add" : "replace");
     } else {
       return;
     }
@@ -449,7 +514,7 @@ export class SudokuGame extends PageElement {
   private newPuzzle(round: Round) {
     if (!round.isComplete() && !confirm("Start a new puzzle for everyone in the room?")) return;
     this.menu?.close();
-    this.sudoku.newGame(this.difficulty, this.ruleMode);
+    this.sudoku.restart(this.difficulty, this.ruleMode);
   }
 
   // --- Rendering ----------------------------------------------------------------
@@ -463,17 +528,18 @@ export class SudokuGame extends PageElement {
     const owner = round.claimedBy(cell);
     const primary = this.selected;
     const selectedValue = primary >= 0 ? round.value(primary) : 0;
-    const row = rowOf(cell), col = colOf(cell);
+    const geo = round.geo;
+    const row = geo.rowOf(cell), col = geo.colOf(cell);
     const others = [...this.sudoku.cursors].filter(([id, at]) => at === cell && id !== this.sudoku.clientId);
     const m = this.marks.get(cell);
     const wrong = this.hints.wrong && round.mode === "free" && round.isWrong(cell);
     const classes = [
       "sdk-cell",
       round.isGiven(cell) ? "given" : owner ? "claimed" : "empty",
-      this.selection.includes(cell) ? "selected" : primary >= 0 && sees(cell, primary) ? "peer" : "",
+      this.selection.includes(cell) ? "selected" : primary >= 0 && geo.sees(cell, primary) ? "peer" : "",
       value && value === selectedValue ? "same" : "",
-      col % 3 === 2 && col < 8 ? "box-right" : "",
-      row % 3 === 2 && row < 8 ? "box-bottom" : "",
+      col === geo.size - 1 ? "last-col" : col % geo.boxCols === geo.boxCols - 1 ? "box-right" : "",
+      row === geo.size - 1 ? "last-row" : row % geo.boxRows === geo.boxRows - 1 ? "box-bottom" : "",
       wrong ? "wrong" : "",
       this.flash?.cell === cell ? (this.flash.ok ? "pop" : "bad") : ""
     ].filter(Boolean).join(" ");
@@ -504,49 +570,127 @@ export class SudokuGame extends PageElement {
         html`<span>${line.map(x => html`<i class=${x.bad ? "bad" : ""}>${x.d}</i>`)}</span>`)}</span>` : nothing}`;
   }
 
-  private lobby() {
+  /** One button group of the create-game form. */
+  private choice<T extends string | number>(label: string, options: readonly T[], value: T, text: (v: T) => string, set: (v: T) => void, id: string) {
     return html`
-      <div class="container py-4">
+      <div class="mb-2">
+        <div class="form-label small mb-1">${label}</div>
+        <div class="btn-group w-100" role="group" aria-label=${label} id=${id}>
+          ${options.map(o => html`<button type="button" class="btn btn-sm ${o === value ? "btn-primary" : "btn-outline-primary"}" data-value=${o} aria-pressed=${o === value}
+                                          @click=${() => set(o)}>${text(o)}</button>`)}
+        </div>
+      </div>`;
+  }
+
+  private gameRow(game: LobbyGame) {
+    const state = game.phase === "countdown" ? "starting…" : game.phase === "waiting" ? "waiting for players" : game.seriesTotal > 1 ? `puzzle ${game.seriesIndex} of ${game.seriesTotal}` : "playing";
+    return html`
+      <li class="list-group-item d-flex align-items-center gap-2 sdk-game" data-code=${game.code}>
+        <div class="flex-grow-1 min-w-0">
+          <div class="fw-semibold text-truncate">${game.host}'s game <small class="text-muted">${game.code}</small></div>
+          <div class="small text-muted">
+            ${sizeLabel(game.size)} · ${seriesLabel(game.seriesTotal)} · ${START_LABEL[game.start as StartMode]} · ${titleCase(game.difficulty)} · ${RULE_LABEL[game.mode as RuleMode]}
+            · ${game.players} ${game.players === 1 ? "player" : "players"} · ${state}
+          </div>
+        </div>
+        <button type="button" class="btn btn-sm btn-primary sdk-join" ?disabled=${!game.open || !this.name.trim()} title=${game.open ? "" : "Already started"}
+                @click=${() => this.joinListed(game)}>${game.open ? "Join" : "Started"}</button>
+      </li>`;
+  }
+
+  private lobbyView() {
+    const games = this.lobby.games.value;
+    const named = !!this.name.trim();
+    return html`
+      <div class="container py-4 sdk-lobby">
         <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
           <h1 class="mb-0">Multiplayer Sudoku</h1>
           <a href="/" class="btn btn-outline-secondary btn-sm">Back to home</a>
         </div>
-        <div class="card mb-4" style="max-width: 420px;">
-          <div class="card-body">
-            <label for="sudokuName" class="form-label">Your name</label>
-            <input id="sudokuName" class="form-control mb-1" .value=${this.name} placeholder="Name" maxlength="20" autofocus
-                   @input=${(e: InputEvent) => (this.name = (e.target as HTMLInputElement).value)}
-                   @keyup=${(e: KeyboardEvent) => e.key === "Enter" && this.join()}>
-            ${this.recent.length ? html`
-              <div class="d-flex flex-wrap gap-1 mb-2">
-                ${this.recent.map(p => html`<button type="button" class="btn btn-sm btn-outline-secondary" @click=${() => (this.name = p)}>${p}</button>`)}
-              </div>` : nothing}
-            <label for="sudokuRoom" class="form-label mt-2">Room code</label>
-            <div class="input-group">
-              <input id="sudokuRoom" class="form-control text-uppercase" .value=${this.roomCode} maxlength="8"
-                     @input=${(e: InputEvent) => (this.roomCode = (e.target as HTMLInputElement).value.toUpperCase())}
-                     @keyup=${(e: KeyboardEvent) => e.key === "Enter" && this.join()}>
-              <button class="btn btn-primary" @click=${() => this.join()}>Join</button>
+        <div class="row g-4">
+          <div class="col-lg-6">
+            <div class="card mb-3">
+              <div class="card-body">
+                <label for="sudokuName" class="form-label">Your name</label>
+                <input id="sudokuName" class="form-control mb-1" .value=${this.name} placeholder="Name" maxlength="20" autofocus
+                       @input=${(e: InputEvent) => (this.name = (e.target as HTMLInputElement).value)}
+                       @keyup=${(e: KeyboardEvent) => e.key === "Enter" && this.roomCode && this.join()}>
+                ${this.recent.length ? html`
+                  <div class="d-flex flex-wrap gap-1">
+                    ${this.recent.map(p => html`<button type="button" class="btn btn-sm btn-outline-secondary" @click=${() => (this.name = p)}>${p}</button>`)}
+                  </div>` : nothing}
+              </div>
             </div>
-            <div class="form-text">Share the room code (or the invite link after joining) with the people you want to play with.</div>
+
+            <h2 class="h5">Open games</h2>
+            ${games.length ? html`<ul class="list-group mb-3" id="sudokuGames">${games.map(g => this.gameRow(g))}</ul>`
+              : html`<p class="text-muted" id="sudokuNoGames">No open games right now. Create one, or join a friend with their room code.</p>`}
+
+            <div class="card">
+              <div class="card-body">
+                <label for="sudokuRoom" class="form-label">Join with a room code</label>
+                <div class="input-group">
+                  <input id="sudokuRoom" class="form-control text-uppercase" .value=${this.roomCode} maxlength="8"
+                         @input=${(e: InputEvent) => (this.roomCode = (e.target as HTMLInputElement).value.toUpperCase())}
+                         @keyup=${(e: KeyboardEvent) => e.key === "Enter" && this.join()}>
+                  <button class="btn btn-outline-primary" id="sudokuJoin" ?disabled=${!named} @click=${() => this.join()}>Join with code</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-lg-6">
+            <div class="card">
+              <div class="card-body">
+                <h2 class="h5">Set up a game</h2>
+                ${this.choice("Grid", SIZES, this.size, sizeLabel, v => (this.size = v), "sudokuSize")}
+                ${this.choice("Start", START_MODES, this.start, v => START_LABEL[v], v => (this.start = v), "sudokuStart")}
+                <p class="form-text mt-0">${this.start === "together"
+                  ? "Everybody who joins taps Ready; when all are ready a 5 second countdown starts the game for all of them. Nobody can join once it has started."
+                  : "The first puzzle starts at once and others can join at any time."}</p>
+                ${this.choice("Puzzles", SERIES_LENGTHS, this.seriesTotal, seriesLabel, v => (this.seriesTotal = v), "sudokuSeries")}
+                <p class="form-text mt-0">${this.seriesTotal === 1 ? "One puzzle; the best score wins." : "Five puzzles one after another (5 seconds in between); points add up and the best total wins."}</p>
+                <div class="row g-2 mb-2">
+                  <div class="col-6">
+                    <label class="form-label small mb-0" for="sudokuDifficulty">Difficulty</label>
+                    <select class="form-select form-select-sm" id="sudokuDifficulty" .value=${this.difficulty}
+                            @change=${(e: Event) => (this.difficulty = (e.target as HTMLSelectElement).value as Difficulty)}>
+                      ${DIFFICULTIES.map(d => html`<option value=${d} ?selected=${d === this.difficulty}>${titleCase(d)}</option>`)}
+                    </select>
+                  </div>
+                  <div class="col-6">
+                    <label class="form-label small mb-0" for="sudokuRules">Rules</label>
+                    <select class="form-select form-select-sm" id="sudokuRules" .value=${this.ruleMode}
+                            @change=${(e: Event) => (this.ruleMode = (e.target as HTMLSelectElement).value as RuleMode)}>
+                      ${RULE_MODES.map(r => html`<option value=${r} ?selected=${r === this.ruleMode}>${RULE_LABEL[r]}</option>`)}
+                    </select>
+                  </div>
+                </div>
+                <p class="form-text mt-0">${this.ruleMode === "check"
+                  ? "Instant check: a correct digit is yours (+10) and locked; a wrong digit is refused (−5)."
+                  : "Free entry: any digit stays until changed; correct digits lock. +10 per correct digit, no penalty."}</p>
+                <button class="btn btn-primary w-100" id="sudokuCreate" ?disabled=${!named} @click=${() => this.createGame()}>Create game</button>
+                ${named ? nothing : html`<div class="form-text">Enter your name first.</div>`}
+              </div>
+            </div>
           </div>
         </div>
       </div>`;
   }
 
   private strip(round: Round) {
-    const scores = new Map(round.scores().map(s => [s.clientId, s]));
+    const totals = this.sudoku.standings();
     const rows = [...this.sudoku.players.values()]
-      .filter(p => this.sudoku.isOnline(p.clientId) || scores.has(p.clientId))
-      .map(p => ({ player: p, score: scores.get(p.clientId) }))
-      .sort((a, b) => (b.score?.points ?? 0) - (a.score?.points ?? 0) || a.player.joinedAt - b.player.joinedAt);
+      .filter(p => this.sudoku.isOnline(p.clientId) || totals.has(p.clientId))
+      .map(p => ({ player: p, points: totals.get(p.clientId) ?? 0 }))
+      .sort((a, b) => b.points - a.points || a.player.joinedAt - b.player.joinedAt);
     return html`
       <ul class="sdk-strip">
-        ${rows.map(({ player, score }) => html`
+        ${rows.map(({ player, points }) => html`
           <li class=${this.sudoku.isOnline(player.clientId) ? "" : "offline"} data-player=${player.name}>
             <span class="sdk-dot" style="background: ${this.color(player.clientId)}"></span>
             <span class="sdk-name">${player.name}${player.clientId === this.sudoku.clientId ? " (you)" : ""}</span>
-            <b class="sdk-points">${score?.points ?? 0}</b>
+            <b class="sdk-points">${points}</b>
           </li>`)}
       </ul>`;
   }
@@ -567,29 +711,32 @@ export class SudokuGame extends PageElement {
    */
   private keyView(d: number, placed: number, round: Round) {
     const mode = this.entryMode;
-    const col = (d - 1) % 3, row = Math.floor((d - 1) / 3);
-    return html`<button type="button" class="sdk-btn sdk-key" data-digit=${d} data-style=${mode} ?disabled=${mode === "digit" && round.mode === "check" && placed >= 9}
+    const col = (d - 1) % 3, rows = Math.ceil(round.size / 3), row = Math.floor((d - 1) / 3);
+    const place = row === 0 ? 0 : row === rows - 1 ? 2 : 1;
+    return html`<button type="button" class="sdk-btn sdk-key" data-digit=${d} data-style=${mode} ?disabled=${mode === "digit" && round.mode === "check" && placed >= round.size}
             @click=${() => this.press(d)}>${mode === "corner"
-              ? html`<span class="kl c${col} r${row}">${d}</span>`
-              : mode === "centre" ? html`<span class="kl">${d}</span>` : html`${d}<small>${Math.max(0, 9 - placed)}</small>`}</button>`;
+              ? html`<span class="kl c${col} r${place}">${d}</span>`
+              : mode === "centre" ? html`<span class="kl">${d}</span>` : html`${d}<small>${Math.max(0, round.size - placed)}</small>`}</button>`;
   }
 
   private controls(round: Round) {
     const counts = Array(10).fill(0);
-    for (let c = 0; c < CELLS; c++) counts[round.value(c)]++;
+    for (let c = 0; c < round.cells; c++) counts[round.value(c)]++;
     const colour = this.entryMode === "colour";
+    // Color mode always offers the nine colors, whatever the size of the grid.
+    const digits = Array.from({ length: colour ? PAINT.length : round.size }, (_, i) => i + 1);
     const anyHint = this.hints.wrong || this.hints.notes;
     return html`
       <div class="sdk-controls">
         <button type="button" class="sdk-btn sdk-undo" aria-label="Undo" title="Undo (Ctrl+Z)" ?disabled=${!this.undo.canUndo} @click=${() => this.doUndo()}><i class="bi bi-arrow-counterclockwise"></i></button>
         <button type="button" class="sdk-btn sdk-redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" ?disabled=${!this.undo.canRedo} @click=${() => this.doRedo()}><i class="bi bi-arrow-clockwise"></i></button>
         <button type="button" class="sdk-btn sdk-hints ${anyHint ? "active" : ""}" id="sudokuHints" aria-label="Hints" aria-pressed=${anyHint} title="Hints on/off"
-                @click=${() => this.setHints(anyHint ? { wrong: false, notes: false } : { wrong: round.mode === "free", notes: true })}><i class="bi bi-lightbulb${anyHint ? "-fill" : ""}"></i></button>
+                @click=${() => this.setHints(anyHint ? { ...this.hints, wrong: false, notes: false } : { ...this.hints, wrong: round.mode === "free", notes: true })}><i class="bi bi-lightbulb${anyHint ? "-fill" : ""}"></i></button>
         <button type="button" class="sdk-btn sdk-menu-btn" id="sudokuMenu" aria-label="Menu" title="Menu" @click=${() => this.openMenu()}><i class="bi bi-list"></i></button>
-        <div class="sdk-pad">
-          ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => colour
+        <div class="sdk-pad" style="--pad-rows: ${Math.ceil(digits.length / 3)}">
+          ${digits.map(d => colour
             ? html`<button type="button" class="sdk-btn sdk-swatch" data-colour=${d - 1} aria-label=${`Colour ${d}`} style="--swatch: ${PAINT[d - 1]}"
-                           @click=${() => this.press(d)}><span class=${this.selection.length && this.selection.every(c => this.marks.get(c)?.colours.has(d - 1)) ? "on" : ""}></span></button>`
+                           @click=${() => this.press(d)}><span class="sw ${this.selection.length && this.selection.every(c => this.marks.get(c)?.colours.has(d - 1)) ? "on" : ""}"></span></button>`
             : this.keyView(d, counts[d], round))}
         </div>
         <button type="button" class="sdk-btn sdk-erase" id="sudokuErase" aria-label="Erase" title="Erase (Delete)" @click=${() => this.erase()}><i class="bi bi-backspace"></i></button>
@@ -600,11 +747,15 @@ export class SudokuGame extends PageElement {
   }
 
   private menuDialog(round: Round) {
+    const spec = this.sudoku.spec!;
+    const totals = this.sudoku.standings();
     const scores = new Map(round.scores().map(s => [s.clientId, s]));
     const rows = [...this.sudoku.players.values()]
-      .filter(p => this.sudoku.isOnline(p.clientId) || scores.has(p.clientId))
-      .map(p => ({ p, s: scores.get(p.clientId) }))
-      .sort((a, b) => (b.s?.points ?? 0) - (a.s?.points ?? 0));
+      .filter(p => this.sudoku.isOnline(p.clientId) || totals.has(p.clientId))
+      .map(p => ({ p, s: scores.get(p.clientId), total: totals.get(p.clientId) ?? 0 }))
+      .sort((a, b) => b.total - a.total);
+    const series = spec.seriesTotal > 1;
+    const canRestart = !series && this.sudoku.phase === "playing";
     return html`
       <dialog class="sdk-menu" @close=${() => (this.menuOpen = false)} @click=${(e: MouseEvent) => e.target === e.currentTarget && this.menu?.close()}>
         <div class="sdk-menu-body">
@@ -615,93 +766,160 @@ export class SudokuGame extends PageElement {
             </button>
             <button class="btn btn-sm btn-outline-secondary" aria-label="Close" @click=${() => this.menu?.close()}><i class="bi bi-x-lg"></i></button>
           </div>
+          <p class="small text-muted mb-2" id="sudokuSummary">
+            ${sizeLabel(spec.size)} · ${seriesLabel(spec.seriesTotal)}${series ? ` (puzzle ${spec.seriesIndex})` : ""} · ${START_LABEL[spec.start]} · ${titleCase(spec.difficulty)} · ${RULE_LABEL[spec.mode]}
+          </p>
 
-          <h3 class="h6">Scores <small class="text-muted">(${RULE_LABEL[round.mode]}, ${round.difficulty})</small></h3>
+          <h3 class="h6">${series ? "Series scores" : "Scores"}</h3>
           <ul class="list-group mb-3">
-            ${rows.map(({ p, s }) => html`
+            ${rows.map(({ p, s, total }) => html`
               <li class="list-group-item d-flex align-items-center gap-2 py-1 ${this.sudoku.isOnline(p.clientId) ? "" : "text-muted"}">
                 <span class="sdk-dot" style="background: ${this.color(p.clientId)}"></span>
                 <span class="flex-grow-1 text-truncate">${p.name}${p.clientId === this.sudoku.clientId ? " (you)" : ""}</span>
-                <small class="text-muted">${s?.correct ?? 0} ✓${round.mode === "check" ? html` · ${s?.mistakes ?? 0} ✗` : nothing}</small>
-                <strong>${s?.points ?? 0}</strong>
+                <small class="text-muted">${series ? "this puzzle: " : ""}${s?.correct ?? 0} ✓${round.mode === "check" ? html` · ${s?.mistakes ?? 0} ✗` : nothing}</small>
+                <strong>${total}</strong>
               </li>`)}
           </ul>
 
-          <h3 class="h6">Hints <small class="text-muted">(only for you)</small></h3>
+          <h3 class="h6">Hints and notes <small class="text-muted">(only for you)</small></h3>
           <div class="form-check">
             <input class="form-check-input" type="checkbox" id="hintWrong" .checked=${this.hints.wrong} ?disabled=${round.mode !== "free"}
                    @change=${(e: Event) => this.setHints({ ...this.hints, wrong: (e.target as HTMLInputElement).checked })}>
             <label class="form-check-label" for="hintWrong">Mark digits in the wrong place ${round.mode !== "free" ? html`<small class="text-muted">(Free entry only; Instant check refuses them)</small>` : nothing}</label>
           </div>
-          <div class="form-check mb-3">
+          <div class="form-check">
             <input class="form-check-input" type="checkbox" id="hintNotes" .checked=${this.hints.notes}
                    @change=${(e: Event) => this.setHints({ ...this.hints, notes: (e.target as HTMLInputElement).checked })}>
             <label class="form-check-label" for="hintNotes">Mark notes that clash with placed digits</label>
           </div>
-
-          <h3 class="h6">New puzzle for everyone</h3>
-          <div class="row g-2 mb-1">
-            <div class="col-6">
-              <label class="form-label small mb-0" for="sudokuDifficulty">Difficulty</label>
-              <select class="form-select form-select-sm" id="sudokuDifficulty" .value=${this.difficulty}
-                      @change=${(e: Event) => (this.difficulty = (e.target as HTMLSelectElement).value as Difficulty)}>
-                ${DIFFICULTIES.map(d => html`<option value=${d} ?selected=${d === this.difficulty}>${d[0].toUpperCase() + d.slice(1)}</option>`)}
-              </select>
-            </div>
-            <div class="col-6">
-              <label class="form-label small mb-0" for="sudokuRules">Rules</label>
-              <select class="form-select form-select-sm" id="sudokuRules" .value=${this.ruleMode}
-                      @change=${(e: Event) => (this.ruleMode = (e.target as HTMLSelectElement).value as RuleMode)}>
-                ${RULE_MODES.map(r => html`<option value=${r} ?selected=${r === this.ruleMode}>${RULE_LABEL[r]}</option>`)}
-              </select>
-            </div>
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="cleanNotes" .checked=${this.hints.clean}
+                   @change=${(e: Event) => this.setHints({ ...this.hints, clean: (e.target as HTMLInputElement).checked })}>
+            <label class="form-check-label" for="cleanNotes">Remove notes of a digit around it when it is placed</label>
           </div>
-          <p class="form-text mt-0">
-            ${this.ruleMode === "check"
+
+          ${canRestart ? html`
+            <h3 class="h6">New puzzle for everyone</h3>
+            <div class="row g-2 mb-1">
+              <div class="col-6">
+                <label class="form-label small mb-0" for="sudokuDifficulty">Difficulty</label>
+                <select class="form-select form-select-sm" id="sudokuDifficulty" .value=${this.difficulty}
+                        @change=${(e: Event) => (this.difficulty = (e.target as HTMLSelectElement).value as Difficulty)}>
+                  ${DIFFICULTIES.map(d => html`<option value=${d} ?selected=${d === this.difficulty}>${titleCase(d)}</option>`)}
+                </select>
+              </div>
+              <div class="col-6">
+                <label class="form-label small mb-0" for="sudokuRules">Rules</label>
+                <select class="form-select form-select-sm" id="sudokuRules" .value=${this.ruleMode}
+                        @change=${(e: Event) => (this.ruleMode = (e.target as HTMLSelectElement).value as RuleMode)}>
+                  ${RULE_MODES.map(r => html`<option value=${r} ?selected=${r === this.ruleMode}>${RULE_LABEL[r]}</option>`)}
+                </select>
+              </div>
+            </div>
+            <p class="form-text mt-0">${this.ruleMode === "check"
               ? "Instant check: a correct digit is yours (+10) and locked; a wrong digit is refused (−5)."
-              : "Free entry: any digit stays until changed; correct digits lock. +10 per correct digit, no penalty. Use the hints to find mistakes."}
-          </p>
-          <button class="btn btn-outline-danger w-100 mb-3" id="sudokuNew" @click=${() => this.newPuzzle(round)}>New puzzle for all</button>
+              : "Free entry: any digit stays until changed; correct digits lock. +10 per correct digit, no penalty. Use the hints to find mistakes."}</p>
+            <button class="btn btn-outline-danger w-100 mb-3" id="sudokuNew" @click=${() => this.newPuzzle(round)}>New puzzle for all</button>` : nothing}
 
           <div class="d-flex gap-2">
             <button class="btn btn-outline-secondary flex-grow-1" @click=${() => this.exitRoom()}>Leave room</button>
             <a href="/" class="btn btn-outline-secondary flex-grow-1">Back to home</a>
           </div>
-          <p class="form-text mb-0">Keys: 1–9 (Shift: corner note, Alt: centre note), arrows, Space: next mode, Delete, Ctrl+Z / Ctrl+Shift+Z.</p>
+          <p class="form-text mb-0">Keys: 1–${round.size} (Shift: corner note, Alt: centre note), arrows, Space: next mode, Delete, Ctrl+Z / Ctrl+Shift+Z.</p>
         </div>
       </dialog>`;
   }
 
-  private winner(round: Round) {
-    const scores = round.scores().sort((a, b) => b.points - a.points);
-    const top = scores.filter(s => s.points === scores[0]?.points);
-    const names = top.map(s => this.sudoku.players.get(s.clientId)?.name ?? "Player").join(" & ");
-    return html`<div class="sdk-solved" role="status">Puzzle solved! ${names ? html`Winner: <strong>${names}</strong> (${top[0].points})` : nothing}
+  /** Seconds left of the countdown (or of the pause between two puzzles). */
+  private get secondsLeft(): number {
+    return this.sudoku.endsAt === undefined ? 0 : Math.max(0, Math.ceil((this.sudoku.endsAt - Date.now()) / 1000));
+  }
+
+  private bestOf(totals: Map<string, number>): { names: string; points: number } {
+    const best = Math.max(0, ...totals.values());
+    const names = [...totals].filter(([, p]) => p === best).map(([id]) => this.sudoku.players.get(id)?.name ?? "Player").join(" & ");
+    return { names, points: best };
+  }
+
+  /** Over the board: a puzzle of a series is solved and the next one follows, or the game is over. */
+  private banner() {
+    const spec = this.sudoku.spec!;
+    const status = this.sudoku.status;
+    const { names, points } = this.bestOf(this.sudoku.standings());
+    if (status === "between") {
+      return html`<div class="sdk-solved" role="status" id="sudokuBanner">Puzzle ${spec.seriesIndex} of ${spec.seriesTotal} solved! Next puzzle in <strong>${this.secondsLeft}</strong>…</div>`;
+    }
+    if (spec.seriesTotal > 1) {
+      return html`<div class="sdk-solved" role="status" id="sudokuBanner">Series finished! ${names ? html`Winner: <strong>${names}</strong> (${points})` : nothing}
+        <button class="btn btn-sm btn-light ms-2" @click=${() => this.openMenu()}>Scores</button></div>`;
+    }
+    return html`<div class="sdk-solved" role="status" id="sudokuBanner">Puzzle solved! ${names ? html`Winner: <strong>${names}</strong> (${points})` : nothing}
       <button class="btn btn-sm btn-light ms-2" @click=${() => this.openMenu()}>New puzzle</button></div>`;
   }
 
+  /** Before the first puzzle of a game that starts together: who is here, who is ready, and the countdown. */
+  private waitingRoom(round: Round) {
+    const spec = this.sudoku.spec!;
+    const counting = this.sudoku.status === "countdown";
+    const members = [...this.sudoku.players.values()].filter(p => this.sudoku.isOnline(p.clientId)).sort((a, b) => a.joinedAt - b.joinedAt);
+    const me = this.sudoku.ready;
+    return html`
+      <main class="sdk-wait" id="sudokuWait">
+        <h2 class="h4 mb-2">${counting ? "Get set!" : "Waiting for players"}</h2>
+        <div class="sdk-chips">
+          <span>${sizeLabel(spec.size)}</span><span>${seriesLabel(spec.seriesTotal)}</span><span>${titleCase(spec.difficulty)}</span><span>${RULE_LABEL[spec.mode]}</span>
+        </div>
+        ${counting
+          ? html`<div class="sdk-count" id="sudokuCountdown" role="timer" aria-live="polite">${this.secondsLeft}</div><p class="text-muted mb-2">The game starts for everybody now.</p>`
+          : html`<p class="text-muted mb-2">The game starts 5 seconds after everyone has tapped Ready. Share the invite link to bring friends.</p>`}
+        <ul class="list-group sdk-wait-players mb-3">
+          ${members.map(p => {
+            const ready = p.clientId === this.sudoku.clientId ? me : p.ready;
+            return html`<li class="list-group-item d-flex align-items-center gap-2 py-2" data-player=${p.name} data-ready=${ready ? "yes" : "no"}>
+              <span class="sdk-dot" style="background: ${this.color(p.clientId)}"></span>
+              <span class="flex-grow-1 text-truncate">${p.name}${p.clientId === this.sudoku.clientId ? " (you)" : ""}</span>
+              ${ready ? html`<span class="badge text-bg-success"><i class="bi bi-check2"></i> Ready</span>` : html`<span class="badge text-bg-secondary">Not ready</span>`}
+            </li>`;
+          })}
+        </ul>
+        <button class="btn btn-lg ${me ? "btn-outline-success" : "btn-success"} w-100 mb-2" id="sudokuReady" aria-pressed=${me} @click=${() => this.sudoku.setReady(!me)}>
+          ${me ? "Not ready" : "I'm ready"}
+        </button>
+        <div class="d-flex gap-2">
+          <button class="btn btn-outline-primary flex-grow-1" @click=${() => this.copyInvite()}><i class="bi ${this.inviteCopied ? "bi-check2" : "bi-link-45deg"}"></i> ${this.inviteCopied ? "Link copied" : "Invite link"}</button>
+          <button class="btn btn-outline-secondary flex-grow-1" id="sudokuMenu" @click=${() => this.openMenu()}><i class="bi bi-list"></i> Menu</button>
+        </div>
+      </main>
+      ${this.menuDialog(round)}`;
+  }
+
   render() {
-    if (!this.joined) return this.lobby();
-    const round = this.sudoku.round;
+    if (!this.joined) return this.lobbyView();
+    const round = this.sudoku.round, spec = this.sudoku.spec;
+    const status = this.sudoku.status;
+    const waiting = status === "waiting" || status === "countdown";
     const online = [...this.sudoku.players.keys()].filter(id => this.sudoku.isOnline(id)).length;
     return html`
       <div class="sdk-app" @pointerdown=${this.onBackgroundDown}>
         <header class="sdk-head">
           <h1>Sudoku</h1>
           <span class="sdk-room" title="Room code">${this.roomCode}</span>
-          <button type="button" class="sdk-multi ${this.multi ? "active" : ""}" id="sudokuMulti" aria-pressed=${this.multi} title="Select several cells: tap to add or remove (or drag, or Ctrl/Shift-click)"
-                  @click=${() => (this.multi = !this.multi)}><i class="bi bi-ui-checks-grid"></i> Multi</button>
+          ${spec && spec.seriesTotal > 1 ? html`<span class="sdk-room" id="sudokuSeries" title="Series">Puzzle ${spec.seriesIndex}/${spec.seriesTotal}</span>` : nothing}
+          ${!waiting ? html`<button type="button" class="sdk-multi ${this.multi ? "active" : ""}" id="sudokuMulti" aria-pressed=${this.multi} title="Select several cells: tap to add or remove (or drag, or Ctrl/Shift-click)"
+                  @click=${() => (this.multi = !this.multi)}><i class="bi bi-ui-checks-grid"></i> Multi</button>` : nothing}
           <span class="badge rounded-pill text-bg-${signalr().connected ? "success" : "warning"}">
-            ${signalr().connected ? `${online} ${online === 1 ? "player" : "players"} online` : "Connecting…"}
+            ${signalr().connected ? `${online} online` : "Connecting…"}
           </span>
-          ${round ? this.strip(round) : nothing}
+          ${round && !waiting ? this.strip(round) : nothing}
         </header>
-        ${!round ? html`<p class="text-muted p-3">Looking for players in room <strong>${this.roomCode}</strong>…</p>` : html`
+        ${!round || !spec ? html`<p class="text-muted p-3">Looking for players in room <strong>${this.roomCode}</strong>…</p>`
+          : waiting ? this.waitingRoom(round) : html`
           <main class="sdk-stage">
-            ${round.isComplete() ? this.winner(round) : nothing}
-            <div class="sdk-board" role="grid" aria-label="Sudoku board" data-round=${round.key} data-rules=${round.mode}
+            ${status === "between" || status === "finished" ? this.banner() : nothing}
+            <div class="sdk-board" role="grid" aria-label="Sudoku board" data-round=${round.key} data-rules=${round.mode} data-size=${round.size}
+                 style="--n: ${round.size}; --k: ${9 / round.size}"
                  @pointerdown=${this.onPointerDown} @pointermove=${this.onPointerMove} @pointerup=${this.onPointerUp} @pointercancel=${this.onPointerUp}>
-              ${Array.from({ length: CELLS }, (_, cell) => this.cellView(round, cell))}
+              ${Array.from({ length: round.cells }, (_, cell) => this.cellView(round, cell))}
             </div>
           </main>
           ${this.controls(round)}

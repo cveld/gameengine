@@ -1,0 +1,120 @@
+// How a game is set up and how it proceeds: the setup chosen in the lobby, a
+// series of puzzles whose seeds follow from one base seed, the phases of a game
+// that starts together, and the scores added up over a series. Pure logic (no
+// DOM, no network) so that it runs in Node tests.
+import { mulberry32, Round, type Difficulty, type RuleMode, type Score, type Size } from "./sudoku.logic";
+
+/** "free": everyone can join at any time. "together": players get ready first, then a countdown starts everybody. */
+export type StartMode = "free" | "together";
+export const START_MODES: readonly StartMode[] = ["free", "together"];
+export const isStartMode = (v: unknown): v is StartMode => v === "free" || v === "together";
+
+/** A single puzzle or a series of five. */
+export type SeriesLength = 1 | 5;
+export const SERIES_LENGTHS: readonly SeriesLength[] = [1, 5];
+export const isSeriesLength = (v: unknown): v is SeriesLength => v === 1 || v === 5;
+
+/** Seconds before a game starts together, and between the puzzles of a series. */
+export const COUNTDOWN_MS = 5000;
+
+/** What the host picks in the lobby. */
+export interface Setup {
+  size: Size;
+  start: StartMode;
+  seriesTotal: SeriesLength;
+  difficulty: Difficulty;
+  mode: RuleMode;
+}
+
+/**
+ * One puzzle of a game. `n` orders puzzles (higher replaces lower, see
+ * `supersedes`); the series fields say which puzzle of how many this is and
+ * carry the base seed the next puzzles derive from.
+ */
+export interface RoundSpec extends Setup {
+  n: number;
+  seed: number;
+  seriesIndex: number;
+  seriesSeed: number;
+}
+
+/** The seed of the k-th puzzle (1-based) of a series: every client derives the same one. */
+export function deriveSeed(seriesSeed: number, index: number): number {
+  return Math.floor(mulberry32((seriesSeed ^ Math.imul(index, 0x9e3779b1)) >>> 0)() * 0x100000000);
+}
+
+/** The first puzzle of a game. `n` is the counter value to give it. */
+export function firstSpec(setup: Setup, seriesSeed: number, n = 1): RoundSpec {
+  return { ...setup, n, seed: deriveSeed(seriesSeed, 1), seriesIndex: 1, seriesSeed };
+}
+
+/** The puzzle after `spec` in its series, or undefined after the last one. */
+export function nextSpec(spec: RoundSpec): RoundSpec | undefined {
+  if (spec.seriesIndex >= spec.seriesTotal) return undefined;
+  const seriesIndex = spec.seriesIndex + 1;
+  return { ...spec, n: spec.n + 1, seed: deriveSeed(spec.seriesSeed, seriesIndex), seriesIndex };
+}
+
+/** A stand-alone puzzle that replaces the current one ("new puzzle" in a single-puzzle game). */
+export function restartSpec(spec: RoundSpec, seed: number, change: Pick<Setup, "difficulty" | "mode">): RoundSpec {
+  return { ...spec, ...change, n: spec.n + 1, seed, seriesIndex: 1, seriesTotal: 1, seriesSeed: seed };
+}
+
+export function roundFromSpec(spec: RoundSpec): Round {
+  return new Round(spec.n, spec.seed, spec.difficulty, spec.mode, spec.size);
+}
+
+// --- Phases of a game that starts together ----------------------------------------
+
+/** waiting: players get ready. countdown: everybody starts in a moment. playing: from the first puzzle on. */
+export type Phase = "waiting" | "countdown" | "playing";
+export const isPhase = (v: unknown): v is Phase => v === "waiting" || v === "countdown" || v === "playing";
+
+export interface Member {
+  clientId: string;
+  joinedAt: number;
+  ready?: boolean;
+}
+
+/** The oldest member decides when the countdown starts or stops (and takes over when it leaves). */
+export function leaderOf(members: readonly Member[]): string | undefined {
+  return [...members].sort((a, b) => a.joinedAt - b.joinedAt || (a.clientId < b.clientId ? -1 : 1))[0]?.clientId;
+}
+
+export function allReady(members: readonly Member[]): boolean {
+  return members.length > 0 && members.every(m => m.ready);
+}
+
+/** What the leader should do now: start the countdown, call it off, or nothing. */
+export function leaderMove(phase: Phase, members: readonly Member[]): Phase | undefined {
+  if (phase === "waiting" && allReady(members)) return "countdown";
+  if (phase === "countdown" && !allReady(members)) return "waiting";
+  return undefined;
+}
+
+// --- Results over a series --------------------------------------------------------
+
+/** Points per player of each finished puzzle: series index -> player -> points. */
+export type Results = Record<number, Record<string, number>>;
+
+export function recordResult(results: Results, index: number, scores: readonly Score[]): void {
+  const row = (results[index] ??= {});
+  for (const s of scores) row[s.clientId] = Math.max(row[s.clientId] ?? 0, s.points);
+}
+
+/** Merges what another player knows (per puzzle and player the higher value). */
+export function mergeResults(into: Results, from: Results): void {
+  for (const [index, row] of Object.entries(from)) {
+    const target = (into[Number(index)] ??= {});
+    for (const [id, points] of Object.entries(row)) target[id] = Math.max(target[id] ?? 0, points);
+  }
+}
+
+/** Total points per player: the finished puzzles plus the live scores of the current one if it is not recorded yet. */
+export function totals(results: Results, current?: { index: number; scores: readonly Score[] }): Map<string, number> {
+  const sum = new Map<string, number>();
+  const add = (id: string, points: number) => sum.set(id, (sum.get(id) ?? 0) + points);
+  for (const row of Object.values(results)) for (const [id, points] of Object.entries(row)) add(id, points);
+  if (current && !(current.index in results)) for (const s of current.scores) add(s.clientId, s.points);
+  return sum;
+}

@@ -2,48 +2,81 @@ import { UserType } from "@/engine/messages";
 import { Emitter, newId, Value } from "@/engine/observable";
 import { signalr } from "@/engine/signalr";
 import { Round, supersedes, type Difficulty, type FillResult, type RuleMode } from "./sudoku.logic";
-import {
-  cleanNewGame, cleanPlayer, cleanRoundId, cleanSnapshot, isId, isInt, MAX_NAME_LENGTH,
-  type AnnouncePayload, type FillFeedback, type FillPayload, type NewGamePayload, type SudokuPlayer, type SyncPayload
-} from "./sudoku.wire";
 import type { SavedSession } from "./sudoku.session";
+import {
+  COUNTDOWN_MS, firstSpec, leaderMove, leaderOf, mergeResults, nextSpec, recordResult, restartSpec, roundFromSpec, totals,
+  type Member, type Phase, type Results, type RoundSpec, type Setup
+} from "./sudoku.series";
+import {
+  cleanLobbyGame, cleanPhase, cleanPlayer, cleanResults, cleanRoundId, cleanSnapshot, cleanSpec, isId, isInt, MAX_NAME_LENGTH, resultsToWire,
+  type AnnouncePayload, type FillFeedback, type FillPayload, type LobbyGame, type PhasePayload, type SudokuPlayer, type SyncPayload
+} from "./sudoku.wire";
 
-export type { FillFeedback, SudokuPlayer };
+export type { FillFeedback, LobbyGame, SudokuPlayer };
 
-// Namespaced SignalR message types for Multiplayer Sudoku. Every message carries
+// Namespaced SignalR message types for Multiplayer Sudoku. Room messages carry
 // the room code in `gameid`; handlers ignore other rooms and our own messages.
 export const SudokuOps = {
-  announce: "sudoku.announce", // heartbeat / join: who I am and which round I play
+  announce: "sudoku.announce", // heartbeat / join: who I am, which puzzle I play, am I ready
   query: "sudoku.query", // a newcomer asks everyone to announce and sync
   leave: "sudoku.leave",
-  sync: "sudoku.sync", // full state: round, claims, mistakes, players
-  newGame: "sudoku.newgame", // someone started a new puzzle
+  sync: "sudoku.sync", // full state: puzzle, entries, mistakes, players, phase, series results
+  newGame: "sudoku.newgame", // someone started a new puzzle (single-puzzle games)
+  phase: "sudoku.phase", // the leader starts or calls off the countdown, or starts the game
   fill: "sudoku.fill", // a player tries a digit in a cell
   cursor: "sudoku.cursor" // a player selected a cell
+} as const;
+
+// Lobby messages have no room: every client on the Sudoku page hears them.
+export const LobbyOps = {
+  game: "sudoku.lobby.game", // the leader of a game announces it (every few seconds and when it changes)
+  closed: "sudoku.lobby.closed", // the last player left
+  query: "sudoku.lobby.query" // a lobby viewer asks games to announce themselves
 } as const;
 
 const HEARTBEAT_MS = 5000;
 const PEER_TIMEOUT_MS = 15000;
 const FIRST_ROUND_DELAY_MS = 1500;
+/** The setup of a room that nobody answers when a link is opened (an old link, or a room that ended). */
+const FALLBACK_SETUP: Setup = { size: 9, start: "free", seriesTotal: 1, difficulty: "medium", mode: "check" };
+
+const randomSeed = () => Math.floor(Math.random() * 0x100000000);
+
+/** What the player sees of the game as a whole. */
+export type Status = "waiting" | "countdown" | "playing" | "between" | "finished";
 
 /**
- * A Sudoku room on top of the shared SignalR client. There is no server state:
- * every player keeps the full state and broadcasts changes (see sudoku.logic.ts
- * for why that converges). A newcomer asks the room for a sync; if nobody
- * answers within a moment it starts a provisional first puzzle itself.
+ * A Sudoku game (room) on top of the shared SignalR client. There is no server
+ * state: every player keeps the full state and broadcasts changes (see
+ * sudoku.logic.ts for why the digits converge). Around the puzzles:
+ *  - a game has a setup (grid size, start together or free, one puzzle or five);
+ *  - a game that starts together waits in "waiting" until everybody is ready, then
+ *    the leader (the oldest player) starts a 5 second "countdown", then "playing";
+ *  - the puzzles of a series have seeds derived from one base seed, so everybody
+ *    moves on to the next puzzle by itself, 5 seconds after one is solved;
+ *  - a newcomer asks the room for a sync; if nobody answers within a moment it
+ *    starts a provisional puzzle itself.
  */
 export class SudokuService {
   /** Fixed for a browser's room session (restored from storage after a page change). */
   clientId = newId();
   room?: string;
   name = "";
+  spec?: RoundSpec;
   round?: Round;
+  phase: Phase = "playing";
+  /** Counts phase changes made by the leader; the higher one wins. */
+  epoch = 0;
+  ready = false;
+  results: Results = {};
+  /** When the countdown (or the pause between two puzzles) ends. */
+  endsAt?: number;
   readonly players = new Map<string, SudokuPlayer>();
   readonly cursors = new Map<string, number>();
   /** Bumped on every change of room state; views re-render on it. */
   readonly version = new Value(0);
   readonly feedback = new Emitter<FillFeedback>();
-  /** A different puzzle replaced the previous one (new game or sync). */
+  /** A different puzzle replaced the previous one (new game, next in a series, or sync). */
   readonly roundChanged = new Emitter<void>();
 
   private joinedAt = 0;
@@ -51,6 +84,11 @@ export class SudokuService {
   private online = new Set<string>();
   private timer?: number;
   private lastQuery = 0;
+  private lastHeartbeat = 0;
+  private lastLobby = 0;
+  private lastLobbyKey = "";
+  /** The puzzle whose result is already in `results`. */
+  private recorded?: string;
   private client = signalr();
 
   constructor() {
@@ -66,9 +104,13 @@ export class SudokuService {
       if (this.accepts(m.gameid, m.connectionid) && isId(m.payload?.clientId)) this.markOffline(m.payload!.clientId);
     });
     c.on<SyncPayload>(SudokuOps.sync, m => this.onSync(m.gameid, m.connectionid, m.payload));
-    c.on<NewGamePayload>(SudokuOps.newGame, m => {
-      const game = this.accepts(m.gameid, m.connectionid) ? cleanNewGame(m.payload) : undefined;
-      if (game) this.adopt(game);
+    c.on<RoundSpec>(SudokuOps.newGame, m => {
+      const spec = this.accepts(m.gameid, m.connectionid) ? cleanSpec(m.payload) : undefined;
+      if (spec) this.adopt(spec);
+    });
+    c.on<PhasePayload>(SudokuOps.phase, m => {
+      const phase = this.accepts(m.gameid, m.connectionid) ? cleanPhase(m.payload?.phase, m.payload?.epoch) : undefined;
+      if (phase && this.applyPhase(phase.phase, phase.epoch)) this.changed();
     });
     c.on<FillPayload>(SudokuOps.fill, m => this.onFill(m.gameid, m.connectionid, m.payload));
     c.on<{ clientId: string; cell: number }>(SudokuOps.cursor, m => {
@@ -76,6 +118,9 @@ export class SudokuService {
       if (m.payload.cell >= 0 && m.payload.cell < 81) this.cursors.set(m.payload.clientId, m.payload.cell);
       else this.cursors.delete(m.payload.clientId);
       this.changed();
+    });
+    c.on(LobbyOps.query, () => {
+      if (this.room && this.isLeader) this.announceLobby();
     });
 
     // Messages only reach clients that are connected at that moment: say hello
@@ -103,55 +148,119 @@ export class SudokuService {
     return clientId === this.clientId || this.online.has(clientId);
   }
 
-  join(room: string, name: string, restore?: SavedSession): void {
+  /** Players that are here now, ourselves included. */
+  get members(): Member[] {
+    return [...this.players.values()].filter(p => this.isOnline(p.clientId)).map(p => ({
+      clientId: p.clientId, joinedAt: p.joinedAt, ready: p.clientId === this.clientId ? this.ready : p.ready
+    }));
+  }
+
+  get isLeader(): boolean {
+    return leaderOf(this.members) === this.clientId;
+  }
+
+  /** Where the game is: waiting/countdown before the first puzzle, playing, between two puzzles of a series, or over. */
+  get status(): Status {
+    if (this.phase !== "playing") return this.phase;
+    if (!this.round?.isComplete()) return "playing";
+    return this.spec && this.spec.seriesIndex < this.spec.seriesTotal ? "between" : "finished";
+  }
+
+  /** Total points per player over the series so far (the current puzzle included). */
+  standings(): Map<string, number> {
+    return totals(this.results, this.spec && this.round ? { index: this.spec.seriesIndex, scores: this.round.scores() } : undefined);
+  }
+
+  // --- Joining and creating ---------------------------------------------------
+
+  /** Joins a room, resuming a saved session, or creates it with `create` (this client becomes its first player). */
+  join(room: string, name: string, restore?: SavedSession, create?: Setup): void {
     this.leave();
     this.room = room;
     this.name = name.trim().substring(0, MAX_NAME_LENGTH);
     this.joinedAt = restore?.joinedAt ?? Date.now();
     if (restore) this.clientId = restore.clientId;
+    this.spec = undefined;
     this.round = undefined;
+    this.phase = "playing";
+    this.epoch = 0;
+    this.ready = restore?.ready ?? false;
+    this.results = {};
+    this.endsAt = undefined;
+    this.recorded = undefined;
     this.players.clear();
     this.lastSeen.clear();
     this.online.clear();
     this.cursors.clear();
     for (const player of restore?.players ?? []) this.players.set(player.clientId, player);
-    this.players.set(this.clientId, { clientId: this.clientId, name: this.name, joinedAt: this.joinedAt });
+    this.players.set(this.clientId, { clientId: this.clientId, name: this.name, joinedAt: this.joinedAt, ready: this.ready });
     if (restore) {
-      // Back in the room after a page change: continue the puzzle we left. Other
+      // Back in the game after a page change: continue where we left. Other
       // players' newer state (or a newer puzzle) replaces this when they answer.
-      this.round = new Round(restore.round.n, restore.round.seed, restore.round.difficulty, restore.round.mode);
-      this.round.merge(restore.snapshot);
-      this.roundChanged.emit();
+      this.adopt(restore.round);
+      (this.round as Round | undefined)?.merge(restore.snapshot);
+      this.phase = restore.phase;
+      this.epoch = restore.epoch;
+      mergeResults(this.results, cleanResults(restore.results));
+    } else if (create) {
+      this.adopt(firstSpec(create, randomSeed()));
+      this.phase = create.start === "together" ? "waiting" : "playing";
+      this.epoch = 1;
     }
     this.hello();
-    this.timer = window.setInterval(() => this.tick(), 1000);
+    this.timer = window.setInterval(() => this.tick(), 500);
     this.changed();
+    if (create) this.announceLobby();
+  }
+
+  /** Creates a game in a new room and returns its code. */
+  create(name: string, setup: Setup): string {
+    const code = Math.random().toString(36).substring(2, 6).toUpperCase().padEnd(4, "X");
+    this.join(code, name, undefined, setup);
+    return code;
   }
 
   leave(): void {
     window.clearInterval(this.timer);
     if (!this.room) return;
     this.send(SudokuOps.leave, { clientId: this.clientId });
+    // Nobody else here: the game disappears from the lobby right away.
+    if (this.members.length <= 1) this.sendLobby(LobbyOps.closed, { code: this.room });
     this.room = undefined;
+    this.spec = undefined;
     this.round = undefined;
+    this.endsAt = undefined;
     this.players.clear();
     this.changed();
   }
 
-  newGame(difficulty: Difficulty, mode: RuleMode): void {
-    if (!this.room) return;
-    const game: NewGamePayload = { n: (this.round?.n ?? 0) + 1, seed: Math.floor(Math.random() * 0x100000000), difficulty, mode };
-    this.adopt(game);
-    this.send(SudokuOps.newGame, game);
+  // --- Playing ------------------------------------------------------------------
+
+  /** Marks this player ready (or not) to start a game that starts together. */
+  setReady(ready: boolean): void {
+    if (!this.room || this.phase === "playing") return;
+    this.ready = ready;
+    const me = this.players.get(this.clientId);
+    if (me) me.ready = ready;
+    this.announce();
+    this.changed();
+  }
+
+  /** A new puzzle for everybody; only in games of a single puzzle (a series ends by itself). */
+  restart(difficulty: Difficulty, mode: RuleMode): void {
+    if (!this.room || !this.spec || this.spec.seriesTotal !== 1) return;
+    const spec = restartSpec(this.spec, randomSeed(), { difficulty, mode });
+    this.adopt(spec);
+    this.send(SudokuOps.newGame, spec);
   }
 
   /**
    * Tries `digit` in `cell` (0 erases a wrong digit in free mode). Returns the
-   * outcome, or undefined when nothing could be done (locked cell, nothing to erase).
+   * outcome, or undefined when nothing could be done (locked cell, nothing to erase, not playing).
    */
   fill(cell: number, digit: number): FillResult | undefined {
     const round = this.round;
-    if (!round || round.isLocked(cell)) return undefined;
+    if (!round || this.phase !== "playing" || round.isLocked(cell)) return undefined;
     if (digit === 0 && (round.mode !== "free" || round.value(cell) === 0)) return undefined;
     const ts = Date.now();
     const result = round.applyFill(cell, digit, this.clientId, ts);
@@ -162,14 +271,14 @@ export class SudokuService {
     return result;
   }
 
-  /** What to keep so the same puzzle can be resumed after leaving the page. */
+  /** What to keep so the same game can be resumed after leaving the page. */
   session(): Omit<SavedSession, "marks" | "savedAt"> | undefined {
     const round = this.round;
-    if (!this.room || !round) return undefined;
+    if (!this.room || !round || !this.spec) return undefined;
     return {
       room: this.room, name: this.name, clientId: this.clientId, joinedAt: this.joinedAt,
-      round: { n: round.n, seed: round.seed, difficulty: round.difficulty, mode: round.mode },
-      snapshot: round.snapshot(), players: [...this.players.values()]
+      round: this.spec, snapshot: round.snapshot(), players: [...this.players.values()],
+      phase: this.phase, epoch: this.epoch, ready: this.ready, results: resultsToWire(this.results)
     };
   }
 
@@ -182,11 +291,11 @@ export class SudokuService {
   private tick() {
     if (!this.room) return;
     const now = Date.now();
-    if (!this.round && this.client.connected && now - this.joinedAt > FIRST_ROUND_DELAY_MS) {
-      // Nobody answered our sync request: start the first (provisional) puzzle.
-      const game: NewGamePayload = { n: 0, seed: Math.floor(Math.random() * 0x100000000), difficulty: "medium", mode: "check" };
-      this.adopt(game);
-      this.send(SudokuOps.newGame, game);
+    if (!this.spec && this.client.connected && now - this.joinedAt > FIRST_ROUND_DELAY_MS) {
+      // Nobody answered our sync request: start a provisional puzzle (n = 0, loses to any real game).
+      const spec = firstSpec(FALLBACK_SETUP, randomSeed(), 0);
+      this.adopt(spec);
+      this.send(SudokuOps.newGame, spec);
     }
     let changed = false;
     for (const id of [...this.online]) {
@@ -196,10 +305,21 @@ export class SudokuService {
       }
     }
     if (now - this.lastHeartbeat >= HEARTBEAT_MS && this.client.connected) this.announce();
+
+    // The leader of a game that starts together: start or call off the countdown, and start the game when it ends.
+    if (this.isLeader && this.spec?.start === "together" && this.client.connected) {
+      const move = leaderMove(this.phase, this.members);
+      if (move) this.setPhase(move);
+      else if (this.phase === "countdown" && this.endsAt !== undefined && now >= this.endsAt) this.setPhase("playing");
+    }
+    // After a solved puzzle of a series everybody moves on by itself (the next seed is derived).
+    if (this.status === "between" && this.endsAt !== undefined && now >= this.endsAt) this.advance();
+    // The pause is shown as a countdown: refresh while one is running.
+    if (this.endsAt !== undefined) changed = true;
+
+    if (this.isLeader && this.client.connected && (now - this.lastLobby >= HEARTBEAT_MS || this.lobbyKey() !== this.lastLobbyKey)) this.announceLobby();
     if (changed) this.changed();
   }
-
-  private lastHeartbeat = 0;
 
   private hello() {
     if (!this.client.connected) return;
@@ -210,19 +330,17 @@ export class SudokuService {
   private announce() {
     this.lastHeartbeat = Date.now();
     const round = this.round ? { n: this.round.n, seed: this.round.seed } : undefined;
-    this.send<AnnouncePayload>(SudokuOps.announce, { clientId: this.clientId, name: this.name, joinedAt: this.joinedAt, round });
+    this.send<AnnouncePayload>(SudokuOps.announce, {
+      clientId: this.clientId, name: this.name, joinedAt: this.joinedAt, ready: this.ready, round, epoch: this.epoch
+    });
   }
 
   private sendSync() {
-    const round = this.round;
-    if (!round) return;
+    const round = this.round, spec = this.spec;
+    if (!round || !spec) return;
     this.send<SyncPayload>(SudokuOps.sync, {
-      n: round.n,
-      seed: round.seed,
-      difficulty: round.difficulty,
-      mode: round.mode,
-      snapshot: round.snapshot(),
-      players: [...this.players.values()]
+      ...spec, snapshot: round.snapshot(), players: [...this.players.values()],
+      phase: this.phase, epoch: this.epoch, results: resultsToWire(this.results)
     });
   }
 
@@ -232,7 +350,7 @@ export class SudokuService {
 
   private touch(player: SudokuPlayer) {
     const known = this.players.get(player.clientId);
-    if (!known || known.name !== player.name || known.joinedAt !== player.joinedAt) this.players.set(player.clientId, player);
+    if (!known || known.name !== player.name || known.joinedAt !== player.joinedAt || known.ready !== player.ready) this.players.set(player.clientId, player);
     this.lastSeen.set(player.clientId, Date.now());
     this.online.add(player.clientId);
   }
@@ -251,11 +369,12 @@ export class SudokuService {
     this.touch(player);
     // Make sure a newcomer learns about us right away.
     if (isNew) this.announce();
-    // Their heartbeat shows which round they play: pull a newer one, push ours if theirs is stale.
+    // Their heartbeat shows which puzzle and phase they have: pull newer state, push ours if theirs is stale.
     const theirs = cleanRoundId(payload?.round);
+    const theirEpoch = isInt(payload?.epoch) ? payload!.epoch! : 0;
     if (theirs && this.round) {
-      if (supersedes(theirs, this.round)) this.requestSync();
-      else if (supersedes(this.round, theirs)) this.sendSync();
+      if (supersedes(theirs, this.round) || theirEpoch > this.epoch) this.requestSync();
+      else if (supersedes(this.round, theirs) || this.epoch > theirEpoch) this.sendSync();
     } else if (!theirs && this.round) {
       this.sendSync();
     }
@@ -271,43 +390,180 @@ export class SudokuService {
 
   private onSync(room?: string, from?: string, payload?: SyncPayload) {
     if (!this.accepts(room, from) || !payload) return;
-    const game = cleanNewGame(payload);
-    if (!game) return;
+    const spec = cleanSpec(payload);
+    if (!spec) return;
     for (const entry of Array.isArray(payload.players) ? payload.players.slice(0, 32) : []) {
       const player = cleanPlayer(entry);
       if (player && player.clientId !== this.clientId && !this.players.has(player.clientId)) this.players.set(player.clientId, player);
     }
-    this.adopt(game);
+    this.adopt(spec);
     const snapshot = cleanSnapshot(payload.snapshot);
-    if (snapshot && this.round && this.round.n === game.n && this.round.seed === game.seed) this.round.merge(snapshot);
+    if (snapshot && this.round && this.round.n === spec.n && this.round.seed === spec.seed) this.round.merge(snapshot);
+    mergeResults(this.results, cleanResults(payload.results));
+    const phase = cleanPhase(payload.phase, payload.epoch);
+    if (phase) this.applyPhase(phase.phase, phase.epoch);
     this.changed();
   }
 
   private onFill(room?: string, from?: string, payload?: FillPayload) {
-    if (!this.accepts(room, from) || !payload || !this.round) return;
+    if (!this.accepts(room, from) || !payload || !this.round || this.phase !== "playing") return;
     const id = cleanRoundId(payload);
-    if (!id || id.n !== this.round.n || id.seed !== this.round.seed) return;
-    if (!isId(payload.clientId) || !isInt(payload.cell) || !isInt(payload.digit) || !isInt(payload.ts)) return;
+    if (!id || !isId(payload.clientId) || !isInt(payload.cell) || !isInt(payload.digit) || !isInt(payload.ts)) return;
+    // A player who is ahead of us already works on the next puzzle of the series: catch up first.
+    const next = this.spec && nextSpec(this.spec);
+    if (next && this.round.isComplete() && id.n === next.n && id.seed === next.seed) this.advance();
+    if (!this.round || id.n !== this.round.n || id.seed !== this.round.seed) return;
     const result = this.round.applyFill(payload.cell, payload.digit, payload.clientId, payload.ts);
     if (result === "ignored") return;
     this.feedback.emit({ cell: payload.cell, ok: result !== "wrong", mine: false });
     this.changed();
   }
 
-  /** Switches to `game` when it replaces the current round (or there is none). */
-  private adopt(game: NewGamePayload) {
-    if (this.round && !supersedes(game, this.round)) return;
-    this.round = new Round(game.n, game.seed, game.difficulty, game.mode);
+  /** Switches to `spec` when it replaces the current puzzle (or there is none). */
+  private adopt(spec: RoundSpec) {
+    if (this.round && !supersedes(spec, this.round)) return;
+    this.spec = spec;
+    this.round = roundFromSpec(spec);
     this.cursors.clear();
+    this.endsAt = undefined;
     this.roundChanged.emit();
     this.changed();
   }
 
+  /** The next puzzle of the series. */
+  private advance() {
+    const next = this.spec && nextSpec(this.spec);
+    if (next) this.adopt(next);
+  }
+
+  // --- Phases -------------------------------------------------------------------
+
+  /** The leader changes the phase and tells everybody. */
+  private setPhase(phase: Phase) {
+    const epoch = this.epoch + 1;
+    if (this.applyPhase(phase, epoch)) {
+      this.send<PhasePayload>(SudokuOps.phase, { phase, epoch });
+      this.changed();
+    }
+  }
+
+  /** Takes over a phase if its counter is newer. */
+  private applyPhase(phase: Phase, epoch: number): boolean {
+    if (epoch <= this.epoch) return false;
+    this.epoch = epoch;
+    this.phase = phase;
+    this.endsAt = phase === "countdown" ? Date.now() + COUNTDOWN_MS : undefined;
+    if (phase === "playing") {
+      this.ready = false;
+      const me = this.players.get(this.clientId);
+      if (me) me.ready = false;
+    }
+    return true;
+  }
+
+  /** Called after every change: notices a solved puzzle, records its result and starts the pause before the next one. */
+  private checkSolved() {
+    const round = this.round, spec = this.spec;
+    if (!round || !spec || this.phase !== "playing" || !round.isComplete() || this.recorded === round.key) return;
+    this.recorded = round.key;
+    recordResult(this.results, spec.seriesIndex, round.scores());
+    if (spec.seriesIndex < spec.seriesTotal) this.endsAt = Date.now() + COUNTDOWN_MS;
+  }
+
+  // --- Lobby --------------------------------------------------------------------
+
+  private lobbyGame(): LobbyGame | undefined {
+    const spec = this.spec;
+    if (!this.room || !spec) return undefined;
+    return {
+      code: this.room, host: this.name, size: spec.size, start: spec.start, seriesTotal: spec.seriesTotal, seriesIndex: spec.seriesIndex,
+      difficulty: spec.difficulty, mode: spec.mode, players: this.members.length, phase: this.phase,
+      open: spec.start === "free" || this.phase === "waiting"
+    };
+  }
+
+  private lobbyKey(): string {
+    const g = this.lobbyGame();
+    return g ? [g.players, g.phase, g.seriesIndex, g.open, g.host].join() : "";
+  }
+
+  private announceLobby() {
+    const game = this.lobbyGame();
+    if (!game) return;
+    this.lastLobby = Date.now();
+    this.lastLobbyKey = this.lobbyKey();
+    this.sendLobby(LobbyOps.game, game);
+  }
+
   private changed() {
+    this.checkSolved();
     this.version.set(this.version.value + 1);
   }
 
   private send<T>(type: string, payload: T) {
     this.client.send({ type, usertype: UserType.undefined, connectionid: this.clientId, gameid: this.room, payload }).catch(() => {});
+  }
+
+  private sendLobby<T>(type: string, payload: T) {
+    this.client.send({ type, usertype: UserType.undefined, connectionid: this.clientId, payload }).catch(() => {});
+  }
+}
+
+/**
+ * The list of open games shown to players who are not in a game. Games announce
+ * themselves (see SudokuService.announceLobby); an entry disappears when it is
+ * announced closed or not heard of for a while.
+ */
+export class LobbyService {
+  readonly games = new Value<LobbyGame[]>([]);
+  private seen = new Map<string, { game: LobbyGame; at: number }>();
+  private timer?: number;
+  private client = signalr();
+  private off: (() => void)[] = [];
+
+  /** Starts listening and asks running games to announce themselves. */
+  start(): void {
+    this.stop();
+    const c = this.client;
+    this.off.push(
+      c.on<LobbyGame>(LobbyOps.game, m => {
+        const game = cleanLobbyGame(m.payload);
+        if (game) {
+          this.seen.set(game.code, { game, at: Date.now() });
+          this.publish();
+        }
+      }),
+      c.on<{ code: string }>(LobbyOps.closed, m => {
+        if (typeof m.payload?.code === "string" && this.seen.delete(m.payload.code)) this.publish();
+      })
+    );
+    const unsubscribe = c.state.subscribe(() => c.connected && this.query());
+    this.off.push(unsubscribe);
+    this.timer = window.setInterval(() => this.prune(), 2000);
+  }
+
+  stop(): void {
+    window.clearInterval(this.timer);
+    for (const off of this.off.splice(0)) off();
+  }
+
+  query(): void {
+    this.client.send({ type: LobbyOps.query, usertype: UserType.undefined, connectionid: "lobby" }).catch(() => {});
+  }
+
+  private prune() {
+    const now = Date.now();
+    let removed = false;
+    for (const [code, { at }] of this.seen) {
+      if (now - at > PEER_TIMEOUT_MS) {
+        this.seen.delete(code);
+        removed = true;
+      }
+    }
+    if (removed) this.publish();
+  }
+
+  private publish() {
+    this.games.set([...this.seen.values()].map(s => s.game).sort((a, b) => Number(b.open) - Number(a.open) || a.code.localeCompare(b.code)));
   }
 }

@@ -1,0 +1,196 @@
+// Multiplayer Sudoku lobby: open games, set-up options (6x6/9x9, start together or
+// freely, one puzzle or a series of five), the ready check with its countdown, and series scoring.
+// Browser test (run `npm run build` first, then `npm run test:browser`).
+const browserSuite = require("../../../../tests/helpers/browser-suite.cjs");
+const { test, assert, page, site, skip, finish } = browserSuite();
+
+const open = async (name, options = {}) => {
+  const p = await page({ viewport: { width: 1100, height: 800 }, ...options });
+  await p.goto(`${site.origin}/sudoku`);
+  await p.fill("#sudokuName", name);
+  return p;
+};
+/** Fills the "set up a game" form and creates the game. */
+const create = async (p, { size = 9, start = "free", series = 1, difficulty = "medium", rules = "check" } = {}) => {
+  await p.click(`#sudokuSize [data-value="${size}"]`);
+  await p.click(`#sudokuStart [data-value="${start}"]`);
+  await p.click(`#sudokuSeries [data-value="${series}"]`);
+  await p.selectOption("#sudokuDifficulty", difficulty);
+  await p.selectOption("#sudokuRules", rules);
+  await p.click("#sudokuCreate");
+};
+const round = p => p.getAttribute(".sdk-board", "data-round");
+const solve = p => p.evaluate(() => {
+  const game = document.querySelector("sudoku-game"), r = game.sudoku.round;
+  for (let c = 0; c < r.cells; c++) if (!r.isLocked(c)) game.sudoku.fill(c, r.puzzle.solution[c]);
+});
+const listed = (p, text) => p.waitForSelector(`#sudokuGames .sdk-game:has-text("${text}")`, { timeout: 15000 });
+
+test("sudoku lobby: games appear with their setup and joining opens them", { skip }, async () => {
+  const host = await open("Hana");
+  assert.equal(await host.locator("#sudokuNoGames").count(), 1, "an empty lobby says so");
+  await create(host, { size: 6, series: 5, difficulty: "easy" });
+  await host.waitForSelector(".sdk-board[data-size='6']");
+  assert.equal(await host.locator(".sdk-cell").count(), 36);
+  assert.deepEqual(await host.$$eval(".sdk-key", keys => keys.map(k => k.dataset.digit)), ["1", "2", "3", "4", "5", "6"], "a 6x6 pad has six digits");
+  assert.equal((await host.textContent("#sudokuSeries")).trim(), "Puzzle 1/5");
+  assert.equal(await host.locator(".sdk-cell.box-right").count() > 0, true);
+  // Boxes are 2 rows by 3 columns: thick lines after column 3 and after rows 2 and 4.
+  const edges = await host.$$eval(".sdk-cell", cells => cells.map((c, i) => [i % 6, Math.floor(i / 6), c.classList.contains("box-right"), c.classList.contains("box-bottom")]));
+  assert.ok(edges.every(([col, row, right, bottom]) => right === (col === 2) && bottom === (row === 1 || row === 3)));
+
+  const guest = await open("Gus");
+  await listed(guest, "Hana's game");
+  const row = guest.locator("#sudokuGames .sdk-game", { hasText: "Hana's game" });
+  const text = await row.textContent();
+  for (const part of ["6×6", "Series of 5", "Join anytime", "Easy", "Instant check", "1 player"]) assert.ok(text.includes(part), `${part} in "${text.replace(/\s+/g, " ").trim()}"`);
+
+  // A second game with other options is listed next to it.
+  const other = await open("Ivo");
+  await create(other, { size: 9, series: 1 });
+  await other.waitForSelector(".sdk-board[data-size='9']");
+  await listed(guest, "Ivo's game");
+  assert.equal(await guest.locator("#sudokuGames .sdk-game").count(), 2);
+
+  await row.locator(".sdk-join").click();
+  await guest.waitForSelector(".sdk-board[data-size='6']");
+  assert.equal(await round(guest), await round(host), "the guest plays the host's puzzle");
+  assert.equal((await guest.textContent("#sudokuSeries")).trim(), "Puzzle 1/5");
+  await host.waitForSelector("#sudokuGames, .sdk-strip li:nth-child(2)");
+  await host.waitForFunction(() => document.querySelectorAll(".sdk-strip li").length === 2);
+
+  // A game disappears from the lobby when its last player leaves.
+  await other.click("#sudokuMenu");
+  await other.click("button:has-text('Leave room')");
+  await guest.click("#sudokuMenu");
+  await guest.click("button:has-text('Leave room')");
+  await guest.waitForSelector("#sudokuGames");
+  await guest.waitForFunction(() => document.querySelectorAll("#sudokuGames .sdk-game").length === 1);
+  for (const p of [host, guest, other]) await p.context().close();
+});
+
+test("sudoku lobby: a game that starts together waits for everyone to be ready, counts down 5 seconds, and can be called off", { skip }, async () => {
+  const host = await open("Hana");
+  await create(host, { size: 6, start: "together", series: 1 });
+  await host.waitForSelector("#sudokuWait");
+  assert.equal(await host.locator(".sdk-board").count(), 0, "no puzzle before the start");
+  const guest = await open("Gus");
+  await listed(guest, "waiting for players");
+  assert.match(await guest.textContent("#sudokuGames .sdk-game"), /Start together/);
+  await guest.locator("#sudokuGames .sdk-join").click();
+  for (const p of [host, guest]) {
+    await p.waitForFunction(() => document.querySelectorAll("#sudokuWait [data-player]").length === 2);
+    assert.equal(await p.locator("#sudokuWait [data-ready='yes']").count(), 0);
+  }
+
+  await host.click("#sudokuReady");
+  await guest.waitForSelector("#sudokuWait [data-player='Hana'][data-ready='yes']");
+  assert.equal(await guest.locator("#sudokuCountdown").count(), 0, "one ready player is not enough");
+  await guest.click("#sudokuReady");
+  for (const p of [host, guest]) await p.waitForSelector("#sudokuCountdown");
+  const shown = Number(await host.textContent("#sudokuCountdown"));
+  assert.ok(shown >= 4 && shown <= 5, `countdown starts at 5 (saw ${shown})`);
+
+  // Stepping back during the countdown calls it off.
+  await guest.click("#sudokuReady");
+  for (const p of [host, guest]) await p.waitForSelector("#sudokuCountdown", { state: "detached" });
+  assert.equal(await host.locator(".sdk-board").count(), 0);
+  await guest.click("#sudokuReady");
+  await host.waitForSelector("#sudokuCountdown");
+
+  // Everybody starts together when it reaches zero.
+  const began = Date.now();
+  for (const p of [host, guest]) await p.waitForSelector(".sdk-board[data-size='6']", { timeout: 12000 });
+  const waited = Date.now() - began;
+  assert.ok(waited > 2000 && waited < 7500, `about the rest of 5 seconds (${waited} ms)`);
+  assert.equal(await round(guest), await round(host));
+  // A game in progress that started together is closed to newcomers in the lobby.
+  const late = await open("Lia");
+  await listed(late, "Hana's game");
+  await late.waitForSelector("#sudokuGames .sdk-join:disabled");
+  assert.equal((await late.textContent("#sudokuGames .sdk-join")).trim(), "Started");
+  // Players can now fill cells, and the leader's puzzle is shared.
+  const { cell, right } = await host.evaluate(() => { const r = document.querySelector("sudoku-game").sudoku.round; const c = r.puzzle.givens.findIndex((d, i) => !d && !r.value(i)); return { cell: c, right: r.puzzle.solution[c] }; });
+  await host.click(`[data-cell="${cell}"]`);
+  await host.click(`.sdk-key[data-digit="${right}"]`);
+  await guest.waitForSelector(`[data-cell="${cell}"].claimed`);
+  for (const p of [host, guest, late]) await p.context().close();
+});
+
+test("sudoku lobby: a series of five moves on by itself, scores add up, and a late joiner sees the earlier results", { skip }, async () => {
+  const host = await open("Hana");
+  await create(host, { size: 6, series: 5, difficulty: "easy" });
+  await host.waitForSelector(".sdk-board[data-size='6']");
+  const first = await round(host);
+  const givens = await host.evaluate(() => document.querySelector("sudoku-game").sudoku.round.puzzle.givens.filter(Boolean).length);
+  const perPuzzle = (36 - givens) * 10;
+  const points = p => p.textContent('.sdk-strip [data-player="Hana"] .sdk-points').then(Number);
+
+  await solve(host);
+  await host.waitForSelector("#sudokuBanner:has-text('Puzzle 1 of 5 solved')");
+  assert.equal(await points(host), perPuzzle);
+  const began = Date.now();
+  await host.waitForFunction(first => document.querySelector(".sdk-board")?.dataset.round !== first && !document.querySelector("#sudokuBanner"), first, { timeout: 12000 });
+  const waited = Date.now() - began;
+  assert.ok(waited > 3000 && waited < 7500, `5 seconds between puzzles (${waited} ms)`);
+  assert.equal((await host.textContent("#sudokuSeries")).trim(), "Puzzle 2/5");
+  assert.equal(await points(host), perPuzzle, "the total carries over");
+  assert.equal(await host.locator(".sdk-cell.claimed").count(), 0, "a fresh grid");
+
+  // A player who joins in the middle of the series gets the standing so far.
+  const guest = await open("Gus");
+  await listed(guest, "puzzle 2 of 5");
+  await guest.locator("#sudokuGames .sdk-join").click();
+  await guest.waitForSelector(".sdk-board[data-size='6']");
+  await guest.waitForFunction(() => document.querySelector('.sdk-strip [data-player="Hana"] .sdk-points')?.textContent !== "0");
+  assert.equal(await guest.textContent('.sdk-strip [data-player="Hana"] .sdk-points'), String(perPuzzle));
+  assert.equal(await round(guest), await round(host));
+
+  // Puzzles 2 to 4: solve, skip the wait (it is the same timer), and check the series moves along.
+  for (let index = 2; index <= 4; index++) {
+    await solve(host);
+    await host.waitForSelector(`#sudokuBanner:has-text('Puzzle ${index} of 5 solved')`);
+    await host.evaluate(() => { document.querySelector("sudoku-game").sudoku.endsAt = Date.now(); });
+    await host.waitForSelector(`#sudokuSeries:has-text('Puzzle ${index + 1}/5')`);
+    await guest.waitForSelector(`#sudokuSeries:has-text('Puzzle ${index + 1}/5')`, { timeout: 12000 });
+  }
+  assert.equal(await points(host), perPuzzle * 4, "four puzzles done, the fifth is still empty");
+  // The last puzzle ends the series with a winner and the total of all five.
+  await solve(host);
+  await host.waitForSelector("#sudokuBanner:has-text('Series finished')");
+  assert.match(await host.textContent("#sudokuBanner"), new RegExp(`Winner: Hana \\(${perPuzzle * 5}\\)`));
+  assert.equal(await points(host), perPuzzle * 5);
+  await guest.waitForSelector("#sudokuBanner:has-text('Series finished')", { timeout: 10000 });
+  assert.equal(await guest.locator("#sudokuSeries").textContent().then(t => t.trim()), "Puzzle 5/5");
+  for (const p of [host, guest]) await p.context().close();
+});
+
+test("sudoku lobby: every screen of a 6x6 series game fits a small phone without scrolling", { skip }, async () => {
+  const p = await open("Solo", { viewport: { width: 360, height: 560 }, hasTouch: true, isMobile: true });
+  await create(p, { size: 6, start: "together", series: 5 });
+  await p.waitForSelector("#sudokuWait");
+  const fits = () => p.evaluate(() => {
+    const doc = document.scrollingElement;
+    const box = s => document.querySelector(s)?.getBoundingClientRect();
+    return { y: doc.scrollHeight > innerHeight, x: doc.scrollWidth > innerWidth, board: box(".sdk-board"), controls: box(".sdk-controls"), h: innerHeight, w: innerWidth };
+  });
+  let f = await fits();
+  assert.equal(f.y || f.x, false, "the waiting room fits");
+  assert.ok(await p.locator("#sudokuReady").isVisible());
+  await p.click("#sudokuReady");
+  await p.waitForSelector(".sdk-board[data-size='6']", { timeout: 12000 });
+  f = await fits();
+  assert.equal(f.y || f.x, false, "the board screen fits");
+  assert.ok(f.controls.bottom <= f.h && f.board.right <= f.w && f.board.width >= 250, `board ${Math.round(f.board.width)}px wide`);
+  // The nine-colour palette (three rows) fits as well, and the header is two lines at most.
+  await p.tap(".sdk-mode[data-mode='colour']");
+  assert.equal(await p.locator(".sdk-swatch").count(), 9);
+  f = await fits();
+  assert.equal(f.y || f.x, false, "the palette fits");
+  assert.ok(f.board.bottom <= f.controls.top, "board above controls");
+  const head = await p.locator(".sdk-head").boundingBox();
+  assert.ok(head.height < 130, `header height ${head.height}`);
+  await p.context().close();
+});
+
+finish();

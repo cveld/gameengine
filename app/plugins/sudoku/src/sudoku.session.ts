@@ -3,7 +3,8 @@
 // puzzle in the same room: same player identity, same progress, same notes.
 import { readJson, writeJson } from "@/engine/storage";
 import type { Snapshot } from "./sudoku.logic";
-import { cleanNewGame, cleanPlayer, cleanSnapshot, isId, isInt, MAX_NAME_LENGTH, type NewGamePayload, type SudokuPlayer } from "./sudoku.wire";
+import { isPhase, type Phase, type RoundSpec } from "./sudoku.series";
+import { cleanPlayer, cleanResults, cleanSnapshot, cleanSpec, isId, isInt, MAX_NAME_LENGTH, resultsToWire, type SudokuPlayer, type SyncPayload } from "./sudoku.wire";
 
 /** Private marks per cell: [cell, corner digits, centre digits, colour indexes]. */
 export type MarkRecord = [cell: number, corner: number[], centre: number[], colours: number[]];
@@ -19,9 +20,15 @@ export interface SavedSession {
   name: string;
   clientId: string;
   joinedAt: number;
-  round: NewGamePayload;
+  /** The current puzzle of the game. */
+  round: RoundSpec;
   snapshot: Snapshot;
   players: SudokuPlayer[];
+  phase: Phase;
+  epoch: number;
+  ready: boolean;
+  /** Points of the finished puzzles of a series, in wire form. */
+  results: SyncPayload["results"];
   marks?: SavedMarks;
   savedAt: number;
 }
@@ -50,15 +57,17 @@ function cleanMarks(value: unknown): SavedMarks | undefined {
 export function loadSession(now = Date.now()): SavedSession | undefined {
   const s = readJson<Partial<SavedSession> | null>(KEY, null);
   if (!s || typeof s !== "object") return undefined;
-  const round = cleanNewGame(s.round);
+  const round = cleanSpec(s.round);
   const snapshot = cleanSnapshot(s.snapshot);
   if (!round || !snapshot || !isId(s.clientId) || !isInt(s.joinedAt) || !isInt(s.savedAt)) return undefined;
   if (typeof s.room !== "string" || !/^[A-Z0-9]{1,8}$/.test(s.room) || typeof s.name !== "string" || !s.name.trim()) return undefined;
   if (now - s.savedAt > SESSION_MAX_AGE_MS || s.savedAt > now + 60_000) return undefined;
   const players = (Array.isArray(s.players) ? s.players.slice(0, 32) : []).map(cleanPlayer).filter((p): p is SudokuPlayer => !!p);
+  const epoch = isInt(s.epoch) && s.epoch >= 0 && s.epoch < 1e9 ? s.epoch : 0;
   return {
     room: s.room, name: s.name.trim().substring(0, MAX_NAME_LENGTH), clientId: s.clientId, joinedAt: s.joinedAt,
-    round, snapshot, players, marks: cleanMarks(s.marks), savedAt: s.savedAt
+    round, snapshot, players, phase: isPhase(s.phase) ? s.phase : "playing", epoch, ready: s.ready === true,
+    results: resultsToWire(cleanResults(s.results)), marks: cleanMarks(s.marks), savedAt: s.savedAt
   };
 }
 

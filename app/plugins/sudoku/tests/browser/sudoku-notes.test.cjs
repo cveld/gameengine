@@ -1,0 +1,123 @@
+// Multiplayer Sudoku: notes disappear around a placed digit, and colouring looks like SudokuPad's.
+// Browser test (run `npm run build` first, then `npm run test:browser`).
+const browserSuite = require("../../../../tests/helpers/browser-suite.cjs");
+const { test, assert, page, site, skip, finish } = browserSuite();
+
+const join = async (room, name, options = {}) => {
+  const p = await page({ viewport: { width: 1100, height: 800 }, ...options });
+  await p.goto(`${site.origin}/sudoku?room=${room}`);
+  await p.fill("#sudokuName", name);
+  await p.click("#sudokuJoin");
+  await p.waitForSelector(".sdk-board", { timeout: 15000 });
+  return p;
+};
+const click = (p, cell) => p.click(`[data-cell="${cell}"]`);
+const note = async (p, cell, layer, digit) => {
+  await click(p, cell);
+  await p.click(`.sdk-mode[data-mode="${layer}"]`);
+  await p.click(`.sdk-key[data-digit="${digit}"]`);
+};
+const marks = (p, cell) => p.evaluate(c => ({
+  corner: [...document.querySelectorAll(`[data-cell="${c}"] .sdk-corner`)].map(e => e.textContent),
+  centre: document.querySelector(`[data-cell="${c}"] .sdk-centre`)?.textContent.trim() ?? ""
+}), cell);
+
+/** An empty cell X (with its solution digit), an empty peer P of X, and an empty cell Q that does not see X. */
+const trio = p => p.evaluate(() => {
+  const r = document.querySelector("sudoku-game").sudoku.round, empty = [];
+  for (let c = 0; c < r.cells; c++) if (!r.value(c)) empty.push(c);
+  for (const x of empty) {
+    const peer = empty.find(c => r.geo.sees(x, c)), far = empty.find(c => c !== x && !r.geo.sees(x, c));
+    if (peer !== undefined && far !== undefined) return { x, peer, far, digit: r.puzzle.solution[x] };
+  }
+});
+
+test("sudoku notes: placing a digit removes its notes around it, optionally, in one undo step", { skip }, async () => {
+  const p = await join("SDKC1", "Solo");
+  const { x, peer, far, digit } = await trio(p);
+  await note(p, peer, "corner", digit);
+  await note(p, peer, "centre", digit);
+  await note(p, far, "corner", digit);
+  await note(p, peer, "corner", digit === 9 ? 8 : digit + 1);   // another digit stays
+  assert.deepEqual(await marks(p, peer), { corner: [String(Math.min(digit, digit === 9 ? 8 : digit + 1)), String(Math.max(digit, digit === 9 ? 8 : digit + 1))].filter(Boolean), centre: String(digit) });
+
+  await click(p, x);
+  await p.click(".sdk-mode[data-mode='digit']");
+  await p.click(`.sdk-key[data-digit="${digit}"]`);
+  await p.waitForSelector(`[data-cell="${x}"].claimed`);
+  const after = await marks(p, peer);
+  assert.deepEqual(after.corner, [String(digit === 9 ? 8 : digit + 1)], "only the placed digit's note goes");
+  assert.equal(after.centre, "");
+  assert.deepEqual((await marks(p, far)).corner, [String(digit)], "a cell that does not see it keeps its note");
+
+  // One undo brings the notes back.
+  await p.click(".sdk-undo");
+  assert.equal((await marks(p, peer)).centre, String(digit));
+  assert.equal((await marks(p, peer)).corner.length, 2);
+
+  // The setting can be switched off in the menu: then notes stay.
+  const second = await p.evaluate(({ x, digit }) => {
+    const r = document.querySelector("sudoku-game").sudoku.round;
+    for (let c = 0; c < r.cells; c++) if (!r.value(c) && c !== x) for (const peer of r.geo.peers[c]) if (!r.value(peer) && peer !== x) return { cell: c, peer, digit: r.puzzle.solution[c] };
+  }, { x, digit });
+  await p.click("#sudokuMenu");
+  await p.uncheck("#cleanNotes");
+  await p.keyboard.press("Escape");
+  await note(p, second.peer, "centre", second.digit);
+  await click(p, second.cell);
+  await p.click(".sdk-mode[data-mode='digit']");
+  await p.click(`.sdk-key[data-digit="${second.digit}"]`);
+  await p.waitForSelector(`[data-cell="${second.cell}"].claimed`);
+  assert.equal((await marks(p, second.peer)).centre, String(second.digit), "switched off: notes stay");
+  await p.context().close();
+});
+
+test("sudoku notes: a digit another player places also clears your notes around it", { skip }, async () => {
+  const a = await join("SDKC2", "Ann"), b = await join("SDKC2", "Bob");
+  await a.waitForFunction(() => document.querySelectorAll(".sdk-strip li").length === 2);
+  const { x, peer, digit } = await trio(a);
+  await note(a, peer, "corner", digit);
+  await note(a, peer, "centre", digit);
+  await click(b, x);
+  await b.click(`.sdk-key[data-digit="${digit}"]`);
+  await a.waitForSelector(`[data-cell="${x}"].claimed`);
+  await a.waitForFunction(p => !document.querySelector(`[data-cell="${p}"] .sdk-corner, [data-cell="${p}"] .sdk-centre`), peer);
+  await a.context().close(); await b.context().close();
+});
+
+test("sudoku colours: the palette is SudokuPad's, one colour fills a cell and several are pie wedges", { skip }, async () => {
+  const p = await join("SDKC3", "Solo");
+  await click(p, 40);
+  await p.click(".sdk-mode[data-mode='colour']");
+  const palette = ["#e53945", "#f39a34", "#ffd167", "#a1ff73", "#06d7a0", "#46c1e2", "#8f77ff", "#fd71a0", "#d5bdb9"];
+  const rgb = hex => `rgb(${[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
+  const swatches = await p.$$eval(".sdk-swatch .sw", els => els.map(e => getComputedStyle(e).backgroundColor));
+  assert.deepEqual(swatches, palette.map(rgb), "red, orange, yellow / lime, teal, cyan / purple, pink, tan");
+  assert.equal(await p.$$eval(".sdk-swatch", els => els.every(e => getComputedStyle(e).backgroundColor === "rgb(255, 255, 255)")), true, "white keys with the color inside");
+
+  const style = async cell => p.getAttribute(`[data-cell="${cell}"] .sdk-colour`, "style");
+  await p.click(".sdk-swatch[data-colour='3']");
+  assert.match(await style(40), /background: #a1ff73/, "a single color fills the cell");
+  // Several colours: equal wedges, in palette order counter-clockwise with the first at the bottom.
+  await click(p, 41);
+  for (const c of [0, 1, 4]) await p.click(`.sdk-swatch[data-colour='${c}']`);
+  const wedges = await style(41);
+  assert.match(wedges, /conic-gradient/);
+  const stops = [...wedges.matchAll(/(#[0-9a-f]{6}) (\d+(?:\.\d+)?)deg (\d+(?:\.\d+)?)deg/g)].map(m => ({ hex: m[1], from: Number(m[2]), to: Number(m[3]) }));
+  const wedge = c => stops.find(s => s.hex === palette[c]);
+  assert.equal(stops.length, 3);
+  for (const s of stops) assert.ok(Math.abs(s.to - s.from - 120) < 0.01, "three equal wedges");
+  assert.ok(wedge(0).from === 120 && wedge(0).to === 240, "the first colour (red) is centred at the bottom");
+  assert.ok(wedge(1).from === 0 && wedge(1).to === 120, "the next one (orange) follows counter-clockwise, upper right");
+  assert.ok(wedge(4).from === 240 && wedge(4).to === 360, "then teal on the left");
+  // Nine colours make a wheel; the selected cell's colours are marked on the pad.
+  await click(p, 42);
+  for (let c = 0; c < 9; c++) await p.click(`.sdk-swatch[data-colour='${c}']`);
+  assert.equal(await p.locator(".sdk-swatch .sw.on").count(), 9);
+  assert.equal([...(await style(42)).matchAll(/deg/g)].length, 18, "nine wedges, each with two angles");
+  await p.click(".sdk-swatch[data-colour='0']");
+  assert.equal(await p.locator(".sdk-swatch .sw.on").count(), 8);
+  await p.context().close();
+});
+
+finish();

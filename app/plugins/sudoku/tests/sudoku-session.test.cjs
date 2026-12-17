@@ -19,13 +19,14 @@ const { Round } = load(src("sudoku.logic.ts"));
 
 const NOW = 1_800_000_000_000;
 const good = () => {
-  const round = new Round(3, 99, "hard", "free");
+  const round = new Round(3, 99, "hard", "free", 6);
   const cell = round.puzzle.givens.findIndex(d => d === 0);
   round.applyFill(cell, round.puzzle.solution[cell], "me", NOW - 5);
   return {
     room: "ABCD", name: "Carl", clientId: "me", joinedAt: NOW - 1000,
-    round: { n: 3, seed: 99, difficulty: "hard", mode: "free" }, snapshot: round.snapshot(),
-    players: [{ clientId: "me", name: "Carl", joinedAt: NOW - 1000 }, { clientId: "you", name: "Dee", joinedAt: NOW - 900 }],
+    round: { n: 3, seed: 99, difficulty: "hard", mode: "free", size: 6, start: "together", seriesTotal: 5, seriesIndex: 2, seriesSeed: 1234 },
+    snapshot: round.snapshot(), phase: "playing", epoch: 3, ready: false, results: [[1, [["me", 120], ["you", 80]]]],
+    players: [{ clientId: "me", name: "Carl", joinedAt: NOW - 1000, ready: false }, { clientId: "you", name: "Dee", joinedAt: NOW - 900, ready: true }],
     marks: { round: "3:99", cells: [[4, [1, 3], [2], [0, 5]]] }, savedAt: NOW - 10
   };
 };
@@ -69,14 +70,32 @@ test("bad parts are cleaned instead of rejecting the whole session", () => {
   assert.equal(save({ ...good(), marks: { round: 5, cells: [] } }).marks, undefined);
 });
 
-test("rounds and payloads from other clients are validated; the mode defaults to check", () => {
-  assert.deepEqual(wire.cleanNewGame({ n: 1, seed: 7, difficulty: "easy" }), { n: 1, seed: 7, difficulty: "easy", mode: "check" });
-  assert.equal(wire.cleanNewGame({ n: 1, seed: 7, difficulty: "easy", mode: "free" }).mode, "free");
-  assert.equal(wire.cleanNewGame({ n: 1.5, seed: 7, difficulty: "easy" }), undefined);
-  assert.equal(wire.cleanNewGame({ n: 1, seed: 2 ** 32, difficulty: "easy" }), undefined);
-  assert.equal(wire.cleanNewGame(null), undefined);
+test("rounds and payloads from other clients are validated; missing fields mean a free-to-join single 9x9 puzzle", () => {
+  assert.deepEqual(wire.cleanSpec({ n: 1, seed: 7, difficulty: "easy" }),
+    { n: 1, seed: 7, difficulty: "easy", mode: "check", size: 9, start: "free", seriesTotal: 1, seriesIndex: 1, seriesSeed: 7 });
+  const full = { n: 4, seed: 7, difficulty: "hard", mode: "free", size: 6, start: "together", seriesTotal: 5, seriesIndex: 4, seriesSeed: 99 };
+  assert.deepEqual(wire.cleanSpec(full), full);
+  for (const bad of [{ n: 1.5 }, { seed: 2 ** 32 }, { size: 7 }, { start: "now" }, { seriesTotal: 3 }, { seriesIndex: 6 }, { seriesIndex: 0 }, { seriesSeed: -1 }, { mode: "cheat" }, { difficulty: "x" }]) {
+    assert.equal(wire.cleanSpec({ ...full, ...bad }), undefined, JSON.stringify(bad));
+  }
+  assert.equal(wire.cleanSpec(null), undefined);
   assert.equal(wire.cleanSnapshot({ claims: [], mistakes: "x" }), undefined);
   assert.equal(wire.cleanSnapshot({ claims: Array(200).fill([0, "a", 1]), mistakes: [] }).claims.length, 81);
   assert.equal(wire.cleanPlayer({ clientId: "a", name: "  ", joinedAt: 1 }).name, "Player");
   assert.equal(wire.cleanPlayer({ clientId: "a", name: "x", joinedAt: "1" }), undefined);
+  assert.equal(wire.cleanPlayer({ clientId: "a", name: "x", joinedAt: 1, ready: "yes" }).ready, false, "only true means ready");
+  assert.deepEqual(wire.cleanPhase("countdown", 4), { phase: "countdown", epoch: 4 });
+  assert.equal(wire.cleanPhase("later", 4), undefined);
+  assert.equal(wire.cleanPhase("playing", -1), undefined);
+});
+
+test("series results and lobby announcements are validated", () => {
+  assert.deepEqual(wire.cleanResults([[1, [["a", 120], ["b", 3]]], [2, [["a", -5], [7, 1]]], [99, []], "x"]), { 1: { a: 120, b: 3 }, 2: {} });
+  assert.deepEqual(wire.cleanResults("nope"), {});
+  const game = { code: "AB12", host: "Carl", size: 6, start: "together", seriesTotal: 5, seriesIndex: 2, difficulty: "easy", mode: "free", players: 3, phase: "waiting", open: true };
+  assert.deepEqual(wire.cleanLobbyGame(game), game);
+  for (const bad of [{ code: "ab 12" }, { size: 7 }, { start: "x" }, { seriesTotal: 2 }, { seriesIndex: 9 }, { players: -1 }, { phase: "done" }, { mode: "x" }]) {
+    assert.equal(wire.cleanLobbyGame({ ...game, ...bad }), undefined, JSON.stringify(bad));
+  }
+  assert.equal(wire.cleanLobbyGame({ ...game, open: "yes" }).open, false);
 });

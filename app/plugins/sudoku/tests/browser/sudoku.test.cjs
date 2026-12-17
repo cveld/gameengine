@@ -7,7 +7,7 @@ test("sudoku: players share a puzzle, claim cells, lose points on mistakes and l
   const join = async (p, name, room) => {
     await p.goto(`${site.origin}/sudoku?room=${room}`);
     await p.fill("#sudokuName", name);
-    await p.click("button:has-text('Join')");
+    await p.click("#sudokuJoin");
     await p.waitForSelector(".sdk-board", { timeout: 15000 });
   };
   const points = (p, name) => p.textContent(`[data-player="${name}"] .sdk-points`);
@@ -87,7 +87,7 @@ const setup = async (viewport, room, name = "Solo", options = {}) => {
   const p = await page({ viewport, ...options });
   await p.goto(`${site.origin}/sudoku?room=${room}`);
   await p.fill("#sudokuName", name);
-  await p.click("button:has-text('Join')");
+  await p.click("#sudokuJoin");
   await p.waitForSelector(".sdk-board", { timeout: 15000 });
   return p;
 };
@@ -432,8 +432,8 @@ test("sudoku: pressing beside the board and the controls, or Escape, deselects",
     await p.click("#sudokuMulti"); await p.click("#sudokuMulti");
     assert.equal(await selected(), 1, "controls do not deselect");
     // The header, and on wide screens the empty space beside the board.
-    await p.click(".sdk-head h1");
-    assert.equal(await selected(), 0, `${viewport.width}: header deselects`);
+    await p.click(".sdk-head .sdk-room");
+    assert.equal(await selected(), 0, `${viewport.width}: header (the room code chip) deselects`);
     await p.click(`[data-cell="${cell}"]`);
     const stage = await p.locator(".sdk-stage").boundingBox(), board = await p.locator(".sdk-board").boundingBox();
     if (stage.x + stage.width - (board.x + board.width) > 20) {

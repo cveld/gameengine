@@ -1,7 +1,10 @@
 // Wire types and input validation for Multiplayer Sudoku. Everything that
 // arrives from another client (or from localStorage) goes through these
 // cleaners before it is used.
-import { isDifficulty, isRuleMode, type Difficulty, type RoundId, type RuleMode, type Snapshot } from "./sudoku.logic";
+import { CELLS, isDifficulty, isRuleMode, isSize, type RoundId, type Snapshot } from "./sudoku.logic";
+import {
+  isPhase, isSeriesLength, isStartMode, type Phase, type Results, type RoundSpec
+} from "./sudoku.series";
 
 export const MAX_NAME_LENGTH = 20;
 
@@ -9,20 +12,27 @@ export interface SudokuPlayer {
   clientId: string;
   name: string;
   joinedAt: number;
+  /** Ready to start (games that start together). Only the player itself changes it. */
+  ready?: boolean;
 }
 
 export interface AnnouncePayload extends SudokuPlayer {
   round?: RoundId;
+  /** Phase counter of the game, to notice a stale peer. */
+  epoch?: number;
 }
 
-export interface NewGamePayload extends RoundId {
-  difficulty: Difficulty;
-  mode: RuleMode;
-}
-
-export interface SyncPayload extends NewGamePayload {
+export interface SyncPayload extends RoundSpec {
   snapshot: Snapshot;
   players: SudokuPlayer[];
+  phase: Phase;
+  epoch: number;
+  results: [index: number, points: [string, number][]][];
+}
+
+export interface PhasePayload {
+  phase: Phase;
+  epoch: number;
 }
 
 export interface FillPayload extends RoundId {
@@ -39,13 +49,29 @@ export interface FillFeedback {
   mine: boolean;
 }
 
+/** An open game as listed in the lobby, announced by the game's leader. */
+export interface LobbyGame {
+  code: string;
+  host: string;
+  size: number;
+  start: string;
+  seriesTotal: number;
+  seriesIndex: number;
+  difficulty: string;
+  mode: string;
+  players: number;
+  phase: string;
+  /** Can a newcomer still join? */
+  open: boolean;
+}
+
 export const isInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
 export const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 64;
 
 export function cleanPlayer(value: unknown): SudokuPlayer | undefined {
   const p = value as Partial<SudokuPlayer> | undefined;
   if (!p || !isId(p.clientId) || typeof p.name !== "string" || !isInt(p.joinedAt)) return undefined;
-  return { clientId: p.clientId, name: p.name.trim().substring(0, MAX_NAME_LENGTH) || "Player", joinedAt: p.joinedAt };
+  return { clientId: p.clientId, name: p.name.trim().substring(0, MAX_NAME_LENGTH) || "Player", joinedAt: p.joinedAt, ready: p.ready === true };
 }
 
 export function cleanRoundId(value: unknown): RoundId | undefined {
@@ -54,16 +80,55 @@ export function cleanRoundId(value: unknown): RoundId | undefined {
   return { n: r.n, seed: r.seed };
 }
 
-export function cleanNewGame(value: unknown): NewGamePayload | undefined {
+/** A round description. Older messages lack the later fields: they mean a free-to-join single 9x9 puzzle. */
+export function cleanSpec(value: unknown): RoundSpec | undefined {
   const id = cleanRoundId(value);
-  const { difficulty, mode = "check" } = (value ?? {}) as Partial<NewGamePayload>;
-  return id && isDifficulty(difficulty) && isRuleMode(mode) ? { ...id, difficulty, mode } : undefined;
+  const v = (value ?? {}) as Partial<RoundSpec>;
+  const { difficulty, mode = "check", size = 9, start = "free", seriesTotal = 1 } = v;
+  if (!id || !isDifficulty(difficulty) || !isRuleMode(mode) || !isSize(size) || !isStartMode(start) || !isSeriesLength(seriesTotal)) return undefined;
+  const seriesIndex = v.seriesIndex ?? 1;
+  const seriesSeed = v.seriesSeed ?? id.seed;
+  if (!isInt(seriesIndex) || seriesIndex < 1 || seriesIndex > seriesTotal || !isInt(seriesSeed) || seriesSeed < 0 || seriesSeed > 0xffffffff) return undefined;
+  return { ...id, difficulty, mode, size, start, seriesTotal, seriesIndex, seriesSeed };
 }
 
 /** A snapshot with its arrays capped; undefined when it is not shaped like one. */
 export function cleanSnapshot(value: unknown): Snapshot | undefined {
   const s = value as Partial<Snapshot> | undefined;
   if (!s || !Array.isArray(s.claims) || !Array.isArray(s.mistakes)) return undefined;
-  return { claims: s.claims.slice(0, 81), mistakes: s.mistakes.slice(0, 32) };
+  return { claims: s.claims.slice(0, CELLS), mistakes: s.mistakes.slice(0, 32) };
 }
 
+export function cleanPhase(phase: unknown, epoch: unknown): PhasePayload | undefined {
+  return isPhase(phase) && isInt(epoch) && epoch >= 0 && epoch < 1e9 ? { phase, epoch } : undefined;
+}
+
+/** Per-puzzle results in their wire form (index, [player, points][]) back to the in-memory record. */
+export function cleanResults(value: unknown): Results {
+  const out: Results = {};
+  if (!Array.isArray(value)) return out;
+  for (const entry of value.slice(0, 9)) {
+    if (!Array.isArray(entry) || !isInt(entry[0]) || entry[0] < 1 || entry[0] > 9 || !Array.isArray(entry[1])) continue;
+    const row: Record<string, number> = {};
+    for (const pair of entry[1].slice(0, 32)) {
+      if (Array.isArray(pair) && isId(pair[0]) && isInt(pair[1]) && pair[1] >= 0 && pair[1] <= 1e6) row[pair[0]] = pair[1];
+    }
+    out[entry[0]] = row;
+  }
+  return out;
+}
+
+export const resultsToWire = (results: Results): SyncPayload["results"] =>
+  Object.entries(results).map(([index, row]) => [Number(index), Object.entries(row)]);
+
+/** A lobby announcement, checked; undefined when malformed. */
+export function cleanLobbyGame(value: unknown): LobbyGame | undefined {
+  const g = value as Partial<LobbyGame> | undefined;
+  if (!g || typeof g.code !== "string" || !/^[A-Z0-9]{1,8}$/.test(g.code) || typeof g.host !== "string") return undefined;
+  if (!isSize(g.size) || !isStartMode(g.start) || !isSeriesLength(g.seriesTotal) || !isInt(g.seriesIndex) || g.seriesIndex < 1 || g.seriesIndex > g.seriesTotal) return undefined;
+  if (!isDifficulty(g.difficulty) || !isRuleMode(g.mode) || !isInt(g.players) || g.players < 0 || g.players > 99 || !isPhase(g.phase)) return undefined;
+  return {
+    code: g.code, host: g.host.trim().substring(0, MAX_NAME_LENGTH) || "Player", size: g.size, start: g.start, seriesTotal: g.seriesTotal,
+    seriesIndex: g.seriesIndex, difficulty: g.difficulty, mode: g.mode, players: g.players, phase: g.phase, open: g.open === true
+  };
+}

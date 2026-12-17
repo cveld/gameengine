@@ -7,7 +7,7 @@ const path = require("node:path");
 const load = require("../../../tests/helpers/load-typescript.cjs");
 
 const logic = load(path.join(__dirname, "..", "src", "sudoku.logic.ts"));
-const { generatePuzzle, countSolutions, Round, supersedes, GIVENS, POINTS_CORRECT, POINTS_MISTAKE, PEERS, cornerSlot } = logic;
+const { generatePuzzle, countSolutions, Round, supersedes, GIVENS, GIVENS_BY_SIZE, geometry, POINTS_CORRECT, POINTS_MISTAKE, PEERS, cornerSlot } = logic;
 const { UndoStack } = load(path.join(__dirname, "..", "src", "sudoku.undo.ts"));
 
 const isValidSolution = grid =>
@@ -244,4 +244,54 @@ test("undo and redo replay a player's actions and skip the ones that no longer a
   let undone = 0;
   while (stack.undo()) undone++;
   assert.equal(undone, 500, "history is capped");
+});
+
+// --- 6x6 ----------------------------------------------------------------------------
+
+test("a 6x6 grid has boxes of 2 rows by 3 columns and 12 peers per cell", () => {
+  const geo = geometry(6);
+  assert.deepEqual([geo.size, geo.cells, geo.boxRows, geo.boxCols], [6, 36, 2, 3]);
+  assert.ok(geo.peers.every(p => p.length === 12));
+  const boxes = Array.from({ length: 6 }, () => new Set());
+  for (let c = 0; c < 36; c++) boxes[geo.boxOf(c)].add(c);
+  assert.ok(boxes.every(b => b.size === 6), "six boxes of six cells");
+  assert.equal(geo.boxOf(0), geo.boxOf(8), "rows 0-1, columns 0-2 share a box");
+  assert.notEqual(geo.boxOf(0), geo.boxOf(3));
+  assert.notEqual(geo.boxOf(0), geo.boxOf(12));
+  assert.equal(geometry(9).peers[0].length, 20);
+});
+
+test("6x6 puzzles are valid, unique, deterministic and keep fewer givens when harder", () => {
+  const rowsOk = (g, n) => Array.from({ length: n }, (_, i) => i).every(i => new Set(g.slice(i * n, i * n + n)).size === n);
+  const colsOk = (g, n) => Array.from({ length: n }, (_, i) => i).every(i => new Set(Array.from({ length: n }, (_, r) => g[r * n + i])).size === n);
+  const boxesOk = g => { const geo = geometry(6); return [0, 1, 2, 3, 4, 5].every(b => new Set(g.filter((_, c) => geo.boxOf(c) === b)).size === 6); };
+  for (const difficulty of ["easy", "medium", "hard"]) {
+    for (const seed of [1, 77, 123456789]) {
+      const { givens, solution } = generatePuzzle(seed, difficulty, 6);
+      assert.equal(solution.length, 36);
+      assert.ok(rowsOk(solution, 6) && colsOk(solution, 6) && boxesOk(solution), `${difficulty}/${seed}: valid grid`);
+      assert.ok(solution.every(d => d >= 1 && d <= 6));
+      assert.equal(countSolutions(givens, 2), 1, `${difficulty}/${seed}: unique`);
+      givens.forEach((d, i) => d && assert.equal(d, solution[i]));
+      assert.equal(givens.filter(Boolean).length, GIVENS_BY_SIZE[6][difficulty]);
+    }
+  }
+  assert.deepEqual(generatePuzzle(5, "medium", 6), generatePuzzle(5, "medium", 6));
+  assert.notDeepEqual(generatePuzzle(5, "medium", 6).solution, generatePuzzle(6, "medium", 6).solution);
+});
+
+test("a 6x6 round accepts digits 1-6 in 36 cells and completes when all are right", () => {
+  const round = new Round(1, 3, "easy", "check", 6);
+  assert.equal(round.cells, 36);
+  const cell = round.puzzle.givens.findIndex(d => d === 0);
+  assert.equal(round.applyFill(cell, 7, "ann", 1), "ignored");
+  assert.equal(round.applyFill(36, 1, "ann", 1), "ignored");
+  for (let c = 0; c < 36; c++) round.applyFill(c, round.puzzle.solution[c], "ann", c);
+  assert.equal(round.isComplete(), true);
+  assert.equal(round.values().length, 36);
+  // A snapshot of a 9x9 round with cell numbers beyond 35 is cut down to what fits.
+  const small = new Round(1, 3, "easy", "check", 6);
+  small.merge({ claims: [[40, "x", 1, 3], [cell, "x", 1, 9]], mistakes: [] });
+  assert.equal(small.filledCount(), small.puzzle.givens.filter(Boolean).length);
+  assert.equal(cornerSlot(5, 6).side, "right");
 });

@@ -1,0 +1,86 @@
+"use strict";
+
+// Game setup, series of puzzles, phases of a game that starts together, and results.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const load = require("../../../tests/helpers/load-typescript.cjs");
+
+const series = load(path.join(__dirname, "..", "src", "sudoku.series.ts"));
+const logic = load(path.join(__dirname, "..", "src", "sudoku.logic.ts"));
+const { deriveSeed, firstSpec, nextSpec, restartSpec, roundFromSpec, leaderOf, allReady, leaderMove, recordResult, mergeResults, totals, COUNTDOWN_MS } = series;
+
+const setup = { size: 6, start: "together", seriesTotal: 5, difficulty: "easy", mode: "free" };
+
+test("a series is five puzzles whose seeds every client derives from the same base seed", () => {
+  const specs = [firstSpec(setup, 424242)];
+  while (specs.at(-1)) specs.push(nextSpec(specs.at(-1)));
+  specs.pop();
+  assert.equal(specs.length, 5);
+  assert.deepEqual(specs.map(s => s.seriesIndex), [1, 2, 3, 4, 5]);
+  assert.deepEqual(specs.map(s => s.n), [1, 2, 3, 4, 5], "each puzzle supersedes the one before");
+  assert.equal(new Set(specs.map(s => s.seed)).size, 5);
+  assert.ok(specs.every(s => s.seed >= 0 && s.seed <= 0xffffffff && s.seriesSeed === 424242 && s.size === 6 && s.start === "together"));
+  // Another client does the same and gets the same puzzles.
+  const again = [firstSpec(setup, 424242)];
+  for (let i = 1; i < 5; i++) again.push(nextSpec(again.at(-1)));
+  assert.deepEqual(again, specs);
+  assert.deepEqual(roundFromSpec(specs[2]).puzzle, roundFromSpec(again[2]).puzzle);
+  assert.notDeepEqual(firstSpec(setup, 1).seed, firstSpec(setup, 2).seed);
+  assert.equal(deriveSeed(7, 3), deriveSeed(7, 3));
+  assert.equal(nextSpec(firstSpec({ ...setup, seriesTotal: 1 }, 5)), undefined, "a single puzzle has no next");
+});
+
+test("a puzzle of a series is a grid of the chosen size and difficulty", () => {
+  const round = roundFromSpec(firstSpec(setup, 9));
+  assert.equal(round.size, 6);
+  assert.equal(round.cells, 36);
+  assert.equal(round.mode, "free");
+  assert.equal(round.puzzle.givens.filter(Boolean).length, logic.GIVENS_BY_SIZE[6].easy);
+});
+
+test("restarting a single-puzzle game gives a fresh puzzle that supersedes the old one", () => {
+  const first = firstSpec({ ...setup, seriesTotal: 1, start: "free" }, 11);
+  const restarted = restartSpec(first, 777, { difficulty: "hard", mode: "check" });
+  assert.ok(logic.supersedes(restarted, first));
+  assert.deepEqual([restarted.n, restarted.seed, restarted.difficulty, restarted.mode, restarted.size, restarted.seriesTotal], [2, 777, "hard", "check", 6, 1]);
+});
+
+test("the oldest player leads and the leader starts or calls off the countdown", () => {
+  const m = (clientId, joinedAt, ready) => ({ clientId, joinedAt, ready });
+  assert.equal(leaderOf([]), undefined);
+  assert.equal(leaderOf([m("b", 20), m("a", 30), m("c", 10)]), "c");
+  assert.equal(leaderOf([m("b", 10), m("a", 10)]), "a", "ties go to the lower id");
+  assert.equal(allReady([]), false);
+  assert.equal(allReady([m("a", 1, true), m("b", 2, false)]), false);
+  assert.equal(allReady([m("a", 1, true), m("b", 2, true)]), true);
+  const ready = [m("a", 1, true), m("b", 2, true)], notReady = [m("a", 1, true), m("b", 2, false)];
+  assert.equal(leaderMove("waiting", ready), "countdown");
+  assert.equal(leaderMove("waiting", notReady), undefined);
+  assert.equal(leaderMove("countdown", notReady), "waiting", "a player who steps back (or joins) cancels it");
+  assert.equal(leaderMove("countdown", ready), undefined);
+  assert.equal(leaderMove("playing", notReady), undefined);
+  assert.equal(COUNTDOWN_MS, 5000);
+  assert.equal(series.isPhase("countdown"), true);
+  assert.equal(series.isPhase("between"), false);
+});
+
+test("series results add up per player, and merging is order independent", () => {
+  const score = (clientId, points) => ({ clientId, correct: 0, mistakes: 0, points });
+  const a = {}, b = {};
+  recordResult(a, 1, [score("ann", 100), score("bob", 60)]);
+  recordResult(a, 2, [score("ann", 20)]);
+  recordResult(b, 2, [score("ann", 20), score("bob", 90)]);
+  recordResult(b, 1, [score("ann", 100)]);
+  const ab = {}, ba = {};
+  mergeResults(ab, a); mergeResults(ab, b);
+  mergeResults(ba, b); mergeResults(ba, a);
+  assert.deepEqual(ab, ba);
+  assert.deepEqual([...totals(ab)].sort(), [["ann", 120], ["bob", 150]]);
+  // The puzzle in progress counts live until its result is recorded, never twice.
+  const live = [score("ann", 30), score("cy", 10)];
+  assert.deepEqual([...totals(ab, { index: 3, scores: live })].sort(), [["ann", 150], ["bob", 150], ["cy", 10]]);
+  assert.deepEqual([...totals(ab, { index: 2, scores: live })].sort(), [["ann", 120], ["bob", 150]], "puzzle 2 is already recorded");
+  recordResult(ab, 1, [score("ann", 90)]);
+  assert.equal(ab[1].ann, 100, "a lower later value does not lower a result");
+});

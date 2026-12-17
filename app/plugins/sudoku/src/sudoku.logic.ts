@@ -5,9 +5,23 @@
 
 export type Difficulty = "easy" | "medium" | "hard";
 export const DIFFICULTIES: readonly Difficulty[] = ["easy", "medium", "hard"];
-/** Number of given cells the generator aims for; harder puzzles keep fewer. */
-export const GIVENS: Record<Difficulty, number> = { easy: 40, medium: 32, hard: 27 };
 
+/** Grid sizes: 9x9 (boxes of 3x3) and 6x6 (boxes of 2 rows by 3 columns). */
+export type Size = 6 | 9;
+export const SIZES: readonly Size[] = [6, 9];
+export function isSize(value: unknown): value is Size {
+  return value === 6 || value === 9;
+}
+
+/** Number of given cells the generator aims for; harder puzzles keep fewer. */
+export const GIVENS_BY_SIZE: Record<Size, Record<Difficulty, number>> = {
+  9: { easy: 40, medium: 32, hard: 27 },
+  6: { easy: 22, medium: 18, hard: 14 }
+};
+/** The 9x9 targets. */
+export const GIVENS: Record<Difficulty, number> = GIVENS_BY_SIZE[9];
+
+/** Cells of the largest grid; the cap for anything that is sized per grid. */
 export const CELLS = 81;
 export const POINTS_CORRECT = 10;
 export const POINTS_MISTAKE = 5;
@@ -24,22 +38,52 @@ export function isRuleMode(value: unknown): value is RuleMode {
   return value === "check" || value === "free";
 }
 
-export const rowOf = (cell: number) => Math.floor(cell / 9);
-export const colOf = (cell: number) => cell % 9;
-export const boxOf = (cell: number) => Math.floor(rowOf(cell) / 3) * 3 + Math.floor(colOf(cell) / 3);
+/** Rows, columns, boxes and peers of one grid size. */
+export interface Geometry {
+  size: Size;
+  cells: number;
+  boxRows: number;
+  boxCols: number;
+  rowOf(cell: number): number;
+  colOf(cell: number): number;
+  boxOf(cell: number): number;
+  sees(a: number, b: number): boolean;
+  /** For every cell, the other cells in its row, column or box (20 in 9x9, 15 in 6x6). */
+  peers: readonly (readonly number[])[];
+}
+
+const geometries = new Map<Size, Geometry>();
+
+export function geometry(size: Size = 9): Geometry {
+  let geo = geometries.get(size);
+  if (!geo) {
+    const boxRows = size === 9 ? 3 : 2, boxCols = 3;
+    const rowOf = (cell: number) => Math.floor(cell / size);
+    const colOf = (cell: number) => cell % size;
+    const boxOf = (cell: number) => Math.floor(rowOf(cell) / boxRows) * (size / boxCols) + Math.floor(colOf(cell) / boxCols);
+    const sees = (a: number, b: number) => a !== b && (rowOf(a) === rowOf(b) || colOf(a) === colOf(b) || boxOf(a) === boxOf(b));
+    const cells = size * size;
+    const peers = Array.from({ length: cells }, (_, a) => Array.from({ length: cells }, (_, b) => b).filter(b => sees(a, b)));
+    geometries.set(size, (geo = { size, cells, boxRows, boxCols, rowOf, colOf, boxOf, sees, peers }));
+  }
+  return geo;
+}
+
+// The 9x9 helpers, kept for the common case.
+const GEO9 = geometry(9);
+export const rowOf = GEO9.rowOf;
+export const colOf = GEO9.colOf;
+export const boxOf = GEO9.boxOf;
 
 export function isDifficulty(value: unknown): value is Difficulty {
   return typeof value === "string" && (DIFFICULTIES as readonly string[]).includes(value);
 }
 
-/** True when two different cells share a row, column or box. */
-export function sees(a: number, b: number): boolean {
-  return a !== b && (rowOf(a) === rowOf(b) || colOf(a) === colOf(b) || boxOf(a) === boxOf(b));
-}
+/** True when two different cells of a 9x9 grid share a row, column or box. */
+export const sees = GEO9.sees;
 
-/** For every cell, the 20 other cells in its row, column or box. */
-export const PEERS: readonly (readonly number[])[] = Array.from({ length: CELLS }, (_, a) =>
-  Array.from({ length: CELLS }, (_, b) => b).filter(b => sees(a, b)));
+/** For every cell of a 9x9 grid, the 20 other cells in its row, column or box. */
+export const PEERS = GEO9.peers;
 
 /** Where the n-th of `count` corner marks goes: alternating left/right, row by row from top to bottom, never in the middle column. */
 export function cornerSlot(index: number, count: number): { side: "left" | "right"; top: number } {
@@ -76,6 +120,7 @@ function popcount(mask: number): number {
 }
 
 interface SearchState {
+  geo: Geometry;
   grid: number[];
   rows: number[];
   cols: number[];
@@ -90,10 +135,12 @@ function search(s: SearchState): void {
   // Pick the empty cell with the fewest candidates (minimum remaining values).
   let best = -1;
   let bestMask = 0;
-  let bestCount = 10;
-  for (let c = 0; c < CELLS; c++) {
+  const { geo } = s;
+  let bestCount = geo.size + 1;
+  const full = (1 << geo.size) - 1;
+  for (let c = 0; c < geo.cells; c++) {
     if (s.grid[c]) continue;
-    const mask = ~(s.rows[rowOf(c)] | s.cols[colOf(c)] | s.boxes[boxOf(c)]) & 0x1ff;
+    const mask = ~(s.rows[geo.rowOf(c)] | s.cols[geo.colOf(c)] | s.boxes[geo.boxOf(c)]) & full;
     const n = popcount(mask);
     if (n < bestCount) {
       best = c;
@@ -109,9 +156,9 @@ function search(s: SearchState): void {
   }
   if (bestCount === 0) return;
   const digits: number[] = [];
-  for (let d = 1; d <= 9; d++) if (bestMask & (1 << (d - 1))) digits.push(d);
+  for (let d = 1; d <= geo.size; d++) if (bestMask & (1 << (d - 1))) digits.push(d);
   if (s.rng) shuffle(digits, s.rng);
-  const r = rowOf(best), c = colOf(best), b = boxOf(best);
+  const r = geo.rowOf(best), c = geo.colOf(best), b = geo.boxOf(best);
   for (const d of digits) {
     const bit = 1 << (d - 1);
     s.grid[best] = d;
@@ -123,30 +170,31 @@ function search(s: SearchState): void {
   }
 }
 
-function runSearch(input: readonly number[], limit: number, rng?: () => number): SearchState {
-  const s: SearchState = { grid: input.slice(), rows: Array(9).fill(0), cols: Array(9).fill(0), boxes: Array(9).fill(0), limit, rng, count: 0 };
-  for (let c = 0; c < CELLS; c++) {
+function runSearch(input: readonly number[], limit: number, rng: (() => number) | undefined, geo: Geometry): SearchState {
+  const n = geo.size;
+  const s: SearchState = { geo, grid: input.slice(), rows: Array(n).fill(0), cols: Array(n).fill(0), boxes: Array(n).fill(0), limit, rng, count: 0 };
+  for (let c = 0; c < geo.cells; c++) {
     const d = s.grid[c];
     if (!d) continue;
     const bit = 1 << (d - 1);
     // A given that clashes with another given has no solution.
-    if ((s.rows[rowOf(c)] | s.cols[colOf(c)] | s.boxes[boxOf(c)]) & bit) {
+    if ((s.rows[geo.rowOf(c)] | s.cols[geo.colOf(c)] | s.boxes[geo.boxOf(c)]) & bit) {
       s.limit = 0;
       return s;
     }
-    s.rows[rowOf(c)] |= bit; s.cols[colOf(c)] |= bit; s.boxes[boxOf(c)] |= bit;
+    s.rows[geo.rowOf(c)] |= bit; s.cols[geo.colOf(c)] |= bit; s.boxes[geo.boxOf(c)] |= bit;
   }
   search(s);
   return s;
 }
 
-/** Number of solutions of a grid (0 = empty cell), counted up to `limit`. */
+/** Number of solutions of a grid (0 = empty cell; 36 or 81 cells), counted up to `limit`. */
 export function countSolutions(grid: readonly number[], limit = 2): number {
-  return runSearch(grid, limit).count;
+  return runSearch(grid, limit, undefined, geometry(grid.length === 36 ? 6 : 9)).count;
 }
 
 export interface Puzzle {
-  /** 81 cells, 0 = empty. */
+  /** size x size cells, 0 = empty. */
   givens: number[];
   /** The one valid completion of `givens`. */
   solution: number[];
@@ -157,13 +205,14 @@ export interface Puzzle {
  * exactly one solution; the number of givens is at least GIVENS[difficulty]
  * (removal stops early when no further cell can go without losing uniqueness).
  */
-export function generatePuzzle(seed: number, difficulty: Difficulty): Puzzle {
+export function generatePuzzle(seed: number, difficulty: Difficulty, size: Size = 9): Puzzle {
+  const geo = geometry(size);
   const rng = mulberry32(seed);
-  const solution = runSearch(Array(CELLS).fill(0), 1, rng).solution!;
+  const solution = runSearch(Array(geo.cells).fill(0), 1, rng, geo).solution!;
   const givens = solution.slice();
-  let remaining = CELLS;
-  for (const cell of shuffle(Array.from({ length: CELLS }, (_, i) => i), rng)) {
-    if (remaining <= GIVENS[difficulty]) break;
+  let remaining = geo.cells;
+  for (const cell of shuffle(Array.from({ length: geo.cells }, (_, i) => i), rng)) {
+    if (remaining <= GIVENS_BY_SIZE[size][difficulty]) break;
     const digit = givens[cell];
     givens[cell] = 0;
     if (countSolutions(givens, 2) === 1) remaining--;
@@ -226,8 +275,16 @@ export class Round {
   private entries = new Map<number, Entry>();
   private mistakes = new Map<string, number>();
 
-  constructor(readonly n: number, readonly seed: number, readonly difficulty: Difficulty, readonly mode: RuleMode = "check") {
-    this.puzzle = generatePuzzle(seed, difficulty);
+  readonly geo: Geometry;
+
+  constructor(readonly n: number, readonly seed: number, readonly difficulty: Difficulty, readonly mode: RuleMode = "check", readonly size: Size = 9) {
+    this.geo = geometry(size);
+    this.puzzle = generatePuzzle(seed, difficulty, size);
+  }
+
+  /** Number of cells (36 or 81). */
+  get cells(): number {
+    return this.geo.cells;
   }
 
   get key(): string {
@@ -265,38 +322,38 @@ export class Round {
     return v !== 0 && v !== this.puzzle.solution[cell];
   }
 
-  /** The 81 visible digits (0 = empty). */
+  /** The visible digits (0 = empty). */
   values(): number[] {
-    return Array.from({ length: CELLS }, (_, c) => this.value(c));
+    return Array.from({ length: this.cells }, (_, c) => this.value(c));
   }
 
   /** Does a placed digit in a row, column or box of `cell` already use `digit`? */
   conflictsWith(cell: number, digit: number): boolean {
-    return PEERS[cell].some(p => this.value(p) === digit);
+    return this.geo.peers[cell].some(p => this.value(p) === digit);
   }
 
   /** Cells with a digit. */
   filledCount(): number {
     let n = 0;
-    for (let c = 0; c < CELLS; c++) if (this.value(c)) n++;
+    for (let c = 0; c < this.cells; c++) if (this.value(c)) n++;
     return n;
   }
 
   /** Cells with the right digit. */
   correctCount(): number {
     let n = 0;
-    for (let c = 0; c < CELLS; c++) if (this.isCorrect(c)) n++;
+    for (let c = 0; c < this.cells; c++) if (this.isCorrect(c)) n++;
     return n;
   }
 
   isComplete(): boolean {
-    return this.correctCount() === CELLS;
+    return this.correctCount() === this.cells;
   }
 
   /** Applies a player's attempt; digit 0 erases (free mode). Out-of-range input and locked cells are ignored. */
   applyFill(cell: number, digit: number, by: string, ts: number): FillResult {
-    if (!Number.isInteger(cell) || cell < 0 || cell >= CELLS) return "ignored";
-    if (!Number.isInteger(digit) || digit < 0 || digit > 9 || typeof by !== "string" || !Number.isInteger(ts)) return "ignored";
+    if (!Number.isInteger(cell) || cell < 0 || cell >= this.cells) return "ignored";
+    if (!Number.isInteger(digit) || digit < 0 || digit > this.size || typeof by !== "string" || !Number.isInteger(ts)) return "ignored";
     if (this.isGiven(cell) || (digit === 0 && this.mode !== "free")) return "ignored";
     const correct = digit === this.puzzle.solution[cell];
     if (this.mode === "check" && !correct) {
@@ -331,8 +388,8 @@ export class Round {
   /** Merges what another player knows. Garbage is skipped. */
   merge(snapshot: Snapshot): void {
     for (const [cell, by, ts, digit = this.puzzle.solution[cell]] of snapshot.claims) {
-      if (!Number.isInteger(cell) || cell < 0 || cell >= CELLS || this.isGiven(cell)) continue;
-      if (typeof by !== "string" || by.length > 64 || !Number.isInteger(ts) || !Number.isInteger(digit) || digit < 0 || digit > 9) continue;
+      if (!Number.isInteger(cell) || cell < 0 || cell >= this.cells || this.isGiven(cell)) continue;
+      if (typeof by !== "string" || by.length > 64 || !Number.isInteger(ts) || !Number.isInteger(digit) || digit < 0 || digit > this.size) continue;
       // Wrong digits and erasures only exist in free mode.
       if (this.mode === "check" && digit !== this.puzzle.solution[cell]) continue;
       this.place(cell, { by, ts, digit });

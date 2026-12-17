@@ -29,6 +29,8 @@
   gap: 6px 8px;
 }
 .sdk-head h1 { margin: 0; font-size: 1.1rem; }
+/* Narrow phones: the page is obviously Sudoku; the room, series and status chips need the line. */
+@media (max-width: 420px) { .sdk-head h1 { display: none; } }
 .sdk-room {
   padding: 1px 8px;
   border-radius: 6px;
@@ -82,7 +84,7 @@
 
 .sdk-board {
   display: grid;
-  grid-template: repeat(9, 1fr) / repeat(9, 1fr);
+  grid-template: repeat(var(--n, 9), 1fr) / repeat(var(--n, 9), 1fr);
   width: min(100cqw, 100cqh);
   height: min(100cqw, 100cqh);
   border: 2px solid var(--sdk-box-line);
@@ -106,13 +108,13 @@
   border-radius: 0;
   background: #fff;
   color: #212529;
-  font-size: 6.3cqw;
+  font-size: calc(6.3cqw * var(--k, 1));
   line-height: 1;
   cursor: pointer;
   overflow: hidden;
 }
-.sdk-cell:nth-child(9n) { border-right: 0; }
-.sdk-cell:nth-child(n + 73) { border-bottom: 0; }
+.sdk-cell.last-col { border-right: 0; }
+.sdk-cell.last-row { border-bottom: 0; }
 .sdk-cell.box-right { border-right: 2px solid var(--sdk-box-line); }
 .sdk-cell.box-bottom { border-bottom: 2px solid var(--sdk-box-line); }
 
@@ -122,7 +124,7 @@
   background: color-mix(in srgb, var(--pc, #0d6efd) 12%, white);
   font-weight: 600;
 }
-.sdk-colour { position: absolute; inset: 0; opacity: 0.8; }
+.sdk-colour { position: absolute; inset: 0; opacity: 0.95; }
 .sdk-digit { position: relative; z-index: 1; }
 
 /* Selection and highlights sit above colors and digits and let both show through. */
@@ -151,7 +153,7 @@
 .sdk-corner {
   position: absolute;
   z-index: 1;
-  font-size: 2.7cqw;
+  font-size: calc(2.7cqw * var(--k, 1));
   line-height: 1;
   color: #495057;
   transform: translateY(-50%);
@@ -166,7 +168,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  font-size: 2.8cqw;
+  font-size: calc(2.8cqw * var(--k, 1));
   font-weight: 600;
   line-height: 1.15;
   color: #0b5ed7;
@@ -203,7 +205,7 @@
 .sdk-pad {
   display: grid;
   grid-area: 1 / 2 / 4 / 5;
-  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  grid-template: repeat(var(--pad-rows, 3), 1fr) / repeat(3, 1fr);
   gap: 6px;
 }
 .sdk-undo { grid-area: 1 / 1; }
@@ -257,9 +259,10 @@
 .sdk-key .kl.r2 { bottom: 8%; }
 .sdk-key .kl.c1.r1 { transform: translate(-50%, -50%); }
 
-.sdk-swatch { background: var(--swatch); border-color: rgba(0, 0, 0, 0.25); }
-.sdk-swatch span { width: 40%; height: 40%; border-radius: 50%; }
-.sdk-swatch span.on { background: rgba(0, 0, 0, 0.55); }
+/* Color palette: a white key with the color as a rounded square, like SudokuPad. */
+.sdk-swatch { background: #fff; }
+.sdk-swatch .sw { width: 68%; height: 68%; border-radius: 10%; background: var(--swatch); }
+.sdk-swatch .sw.on { box-shadow: 0 0 0 3px #212529; }
 
 /* Mode icons: a big digit, corner notes, centre notes, a color. */
 .mi-digit { font-size: calc(var(--btn-h) * 0.6); font-weight: 600; }
@@ -287,6 +290,32 @@
 }
 .sdk-menu::backdrop { background: rgba(0, 0, 0, 0.45); }
 .sdk-menu-body { padding: 16px; }
+
+/* Lobby: open games and the setup form (a normal scrolling page). */
+.sdk-lobby .sdk-game .min-w-0 { min-width: 0; }
+.sdk-lobby .btn-group .btn { flex: 1 1 0; }
+
+/* Waiting room of a game that starts together. */
+.sdk-wait {
+  flex: 1 1 0;
+  min-height: 0;
+  width: min(100%, 520px);
+  margin: 0 auto;
+  padding: 8px 0;
+  overflow: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.sdk-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.sdk-chips span { padding: 1px 10px; border-radius: 999px; background: #e9ecef; font-size: 0.85rem; }
+.sdk-count {
+  margin: 4px 0;
+  font-size: clamp(4rem, 22dvh, 8rem);
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  color: #198754;
+}
 
 /* Wide and landscape screens: board on the left, controls on the right. */
 @media (min-aspect-ratio: 5/4) and (min-width: 640px) {
