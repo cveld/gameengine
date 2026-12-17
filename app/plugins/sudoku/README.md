@@ -2,18 +2,39 @@
 
 > [Plugin system](../../../docs/plugins.md) · [All docs](../../../docs/README.md)
 
-Read this when changing Multiplayer Sudoku (`/sudoku`): the room protocol, how
-clients stay in sync without a server, scoring, or the test setup.
+Read this when changing Multiplayer Sudoku (`/sudoku`): the lobby and game setup,
+the room protocol, how clients stay in sync without a server, scoring, or the
+test setup.
 
 Added on December 17, 2026 at the user's request ("make a multiplayer sudoku
 game"). UI strings are English.
 
 ## What it is
 
-Everyone in a room fills the **same** grid at the same time. Rooms are a short
-code in the URL (`/sudoku?room=ABCD`), so an invite is a link; the browser's back
-button leaves and re-joins the room like in Tandem Ruimteschip. When the grid is
-full the highest score wins.
+Everyone in a game fills the **same** grid at the same time. A game lives in a
+room, a short code in the URL (`/sudoku?room=ABCD`), so an invite is a link; the
+browser's back button leaves and re-joins the room like in Tandem Ruimteschip.
+When the grid is full the highest score wins.
+
+### Lobby and set-up
+
+`/sudoku` without a room is the **lobby**: your name, the list of **open games**
+(host, setup, players, state, a Join button) and a "Set up a game" form. A game is
+set up with:
+
+| Choice | Options |
+|---|---|
+| Grid | **9x9** (3x3 boxes) or **6x6** (boxes of 2 rows by 3 columns, digits 1-6) |
+| Start | **Join anytime**: the first puzzle starts at once and anyone can join at any moment. **Start together**: players join a waiting room and tap *Ready*; when everybody present is ready the oldest player (the leader) starts a **5 second countdown** and the game starts for all at once. A player who steps back or joins during the countdown calls it off. Once started, a together-game no longer shows as joinable (a direct link still works). |
+| Puzzles | **1 puzzle**, or a **series of 5**: puzzle k+1 starts by itself 5 seconds after puzzle k is solved, and points add up over the series. |
+| Difficulty, Rules | Easy/medium/hard; Instant check or Free entry (below). |
+
+The open games list is built from announcements: the leader of every running game
+broadcasts it (see Messages), so a game disappears when its last player leaves
+(or after 15 seconds of silence). A single-puzzle game keeps a "New puzzle for
+everyone" button in the menu; a series ends by itself.
+
+### Rules
 
 Whoever starts a puzzle picks the **rules** (the mode travels with the puzzle):
 
@@ -28,9 +49,15 @@ One fixed screen, no page scroll, on phones and desktops (`100dvh`, the board
 takes what is left, container units for the digit sizes). Layout: undo, redo,
 hints, menu | 3x3 pad | the four input modes; erase under the pad.
 
-- **Digit**, **Corner notes**, **Centre notes**, **Colour** (the pad turns into a
-  palette of nine colors; several colors split a cell like a pie). Notes and
-  colors are private to the player.
+- **Digit**, **Corner notes**, **Centre notes**, **Colour**. Notes and colors are
+  private to the player.
+- **Colours** are SudokuPad's nine, sampled from its screenshots: red `#e53945`,
+  orange `#f39a34`, yellow `#ffd167` / lime `#a1ff73`, teal `#06d7a0`, cyan
+  `#46c1e2` / purple `#8f77ff`, pink `#fd71a0`, tan `#d5bdb9`. The pad shows them as
+  coloured squares on white keys, always nine (also in 6x6; digits 1-9 pick them).
+  One color fills the cell; several are equal pie wedges in palette order,
+  counter-clockwise, the first (lowest in the palette) centred at the bottom
+  (`paint()` in `sudoku-game.ts`).
 - **The pad keys follow the mode**, as in SudokuPad: a big digit (with how many are left) in digit mode, a small centred digit for centre notes, and a small digit in the key's own corner for corner notes (1 top-left ... 9 bottom-right).
 - **Several cells at once:** drag over cells (mouse or touch; the board uses `touch-action: none`), Ctrl/Shift-click to
   toggle a cell, the **Multi** switch in the header to make plain taps add and
@@ -48,38 +75,43 @@ hints, menu | 3x3 pad | the four input modes; erase under the pad.
 - **Hints** (optional, only for you, remembered in the browser): mark digits in the
   wrong place (free entry only) and mark notes that clash with a placed digit in
   the row, column or box.
-- Keys: 1-9 (Shift: corner note, Alt: centre note), arrows, Space: next mode,
+- **Notes clean up** (optional, on by default, in the menu): placing a digit, yours
+  or another player's, removes the notes of that digit (corner and centre) from its
+  row, column and box. For your own digit it is part of the same undo step.
+- Keys: 1-9 or 1-6 (Shift: corner note, Alt: centre note), arrows, Space: next mode,
   Delete: erase, Ctrl+Z / Ctrl+Shift+Z.
 
 ### Resuming
 
-The session (room, player identity, the puzzle, all digits, your notes and
-colors) is saved in `localStorage` on every change. Going to the home menu and
-back to `/sudoku` rejoins the same room on the same puzzle. "Leave room" in the
-menu forgets it; so does 24 hours without play. Other players' newer state
+The session (room, player identity, the puzzle with its setup, all digits, the
+phase, ready flag, series results, your notes and colors) is saved in
+`localStorage` on every change. Going to the home menu and back to `/sudoku`
+rejoins the same room on the same puzzle (or the waiting room). "Leave room" in
+the menu forgets it; so does 24 hours without play. Other players' newer state
 replaces a stale local one when they answer the join.
 
 ## Code
 
 | File | Contents |
 |---|---|
-| `sudoku.logic.ts` (`src/`) | Pure logic, no DOM or network: seeded generator and solver, `Round` (entries, mistakes, scores, rule modes), `supersedes`, `cornerSlot`. Unit tested in Node. |
+| `sudoku.logic.ts` (`src/`) | Pure logic, no DOM or network: grid geometry (9x9, 6x6), seeded generator and solver, `Round` (entries, mistakes, scores, rule modes), `supersedes`, `cornerSlot`. Unit tested in Node. |
+| `sudoku.series.ts` (`src/`) | Pure game flow: `Setup`/`RoundSpec`, the derived seeds of a series, `nextSpec`, the leader and ready check (`leaderOf`, `leaderMove`), results over a series (`recordResult`, `mergeResults`, `totals`). Unit tested in Node. |
 | `sudoku.undo.ts`, `sudoku.session.ts`, `sudoku.wire.ts` (`src/`) | Undo stack; saved session (localStorage, validated on load); wire types and input cleaners. |
-| `sudoku.service.ts` (`src/`) | Room on the shared SignalR client: presence, sync, new game, fill, cursor. |
-| `sudoku-game.ts`, `sudoku.css` (`src/`) | The Lit element: lobby, board, controls, notes, hints, menu dialog, keyboard. |
+| `sudoku.service.ts` (`src/`) | `SudokuService`: a game on the shared SignalR client (presence, sync, phases, ready, series, fill, cursor, lobby announcements). `LobbyService`: the list of open games. |
+| `sudoku-game.ts`, `sudoku.css` (`src/`) | The Lit element: lobby, waiting room, board, controls, notes, hints, menu dialog, keyboard. |
 | `plugin.json`, `pages/index.html`, `src/main.ts` | The manifest (tile, route), the page and its entry. The route rewrite is generated from the manifest. |
 
 ## No server state
 
 The API only relays messages to every connected client (`/api/messages`), so
-every client keeps the full state and all clients must converge. Three things
+every client keeps the full state and all clients must converge. Five things
 make that work:
 
-1. **Deterministic puzzle.** A round is `{ n, seed, difficulty, mode }` (`mode` is the rule mode; it does not take part in the ordering). The generator
+1. **Deterministic puzzle.** A round (`RoundSpec`) is `{ n, seed, difficulty, mode, size, start, seriesTotal, seriesIndex, seriesSeed }`; only `n` and `seed` take part in the ordering. The generator
    uses a seeded PRNG (mulberry32) and no `Math.random`, so every client derives
    the identical puzzle and solution from the same seed. Puzzles have exactly one
    solution (removal keeps a cell only if the solver still finds one solution).
-   Difficulty is the number of givens (40/32/27 targeted), not solving technique.
+   Difficulty is the number of givens (9x9: 40/32/27, 6x6: 22/18/14, targeted), not solving technique.
 2. **Entries are derived from the solution.** A fill message carries only
    `(cell, digit, ts)` (digit 0 = erase, free entry only); each receiver judges it
    against its own solution. Every cell holds one entry, chosen by one total order
@@ -88,9 +120,23 @@ make that work:
    lower client id); among other entries (wrong digits, erasures) the latest wins.
    In Instant check wrong digits never become entries; they only raise the player's
    mistake count, merged with `max`.
-3. **Rounds are ordered.** A new game uses `n + 1`. A round replaces another when
+3. **Rounds are ordered.** A new puzzle uses `n + 1`. A round replaces another when
    it has a higher `n`, or the same `n` and a lower `seed`. The first round of an
    empty room is provisional (`n = 0`) and loses to any real round.
+4. **A series needs no messages.** The seed of puzzle k is `deriveSeed(seriesSeed, k)`
+   and its `n` is one higher than the puzzle before, so every client works out the
+   next puzzle by itself 5 seconds after noticing that one is solved. A fill that
+   arrives for the *next* puzzle makes a client that is still waiting move on first.
+   The points of each finished puzzle are kept per series index (`Results`, merged
+   per player with `max`) so nothing is counted twice and a late joiner receives them
+   in the sync.
+5. **One leader moves the phase.** A game that starts together is in phase `waiting`,
+   `countdown` or `playing`, counted by an `epoch` that only grows. Ready flags
+   travel in the announcements. The oldest online player (the leader, by
+   `joinedAt`, then id; it changes by itself when that player leaves) starts the
+   countdown when everybody present is ready, calls it off when someone is not,
+   and ends it after 5 seconds; the others follow its `sudoku.phase` messages and
+   only count down locally for display. Fills are ignored outside `playing`.
 
 ## Messages
 
@@ -100,19 +146,34 @@ messages (`connectionid`). Payloads from other clients are validated
 
 | Type | Payload | Purpose |
 |---|---|---|
-| `sudoku.announce` | player + current round id | Join and 5 s heartbeat. A peer that sees a newer round asks for a sync, one that sees an older round sends it ours. |
+| `sudoku.announce` | player (with `ready`) + current round id + phase epoch | Join and 5 s heartbeat. A peer that sees a newer round or epoch asks for a sync, one that sees an older one sends it ours. |
 | `sudoku.query` | none | A newcomer asks everyone to announce and sync. |
-| `sudoku.sync` | round (with mode), entries, mistakes, players | Full state; merged into the local round. Entries are `[cell, by, ts, digit]`; the digit is missing in older messages and then means the solution. |
-| `sudoku.newgame` | `{ n, seed, difficulty, mode }` | Start a new puzzle for the room; a missing `mode` means `check`. |
+| `sudoku.sync` | round spec, entries, mistakes, players, phase, epoch, series results | Full state; merged into the local round. Entries are `[cell, by, ts, digit]`; the digit is missing in older messages and then means the solution. Missing setup fields mean a free-to-join single 9x9 puzzle. |
+| `sudoku.newgame` | a round spec | A new puzzle for the room (single-puzzle games, and the provisional first one). |
+| `sudoku.phase` | `{ phase, epoch }` | The leader starts or calls off the countdown, or starts the game. The higher `epoch` wins. |
 | `sudoku.fill` | `{ n, seed, clientId, cell, digit, ts }` | A player's attempt (digit 0 erases). Ignored when it is for another round. |
 | `sudoku.cursor` | `{ clientId, cell }` | The cell a player selected (outlined in their color). |
 | `sudoku.leave` | `{ clientId }` | Explicit leave. A silent peer is dropped from "online" after 15 s. |
 
 A joining client sends `announce` plus `query`. If no sync arrives within 1.5 s
-(and the connection is up) it starts a provisional first puzzle.
+(and the connection is up) it starts a provisional first puzzle (9x9, join anytime,
+single).
+
+The lobby uses messages without a room, heard by every client on the page:
+
+| Type | Payload | Purpose |
+|---|---|---|
+| `sudoku.lobby.game` | `LobbyGame`: room code, host (the leader's name), setup, series index, player count, phase, `open` | The leader announces its game every 5 s and when the player count, phase or puzzle changes, and when asked. Entries expire after 15 s. |
+| `sudoku.lobby.closed` | `{ code }` | The last player left. |
+| `sudoku.lobby.query` | none | A lobby viewer asks running games to announce themselves (sent on connect). |
 
 ## Known limits
 
+- The 5 second countdown is counted down locally from when each client receives
+  the leader's message, so screens may differ by the network delay (a few hundred
+  ms at most). If the leader leaves during a countdown the next oldest player takes over.
+- A together-game closes to the lobby once it starts, but a direct link still lets
+  someone in (they sync and play).
 - Timestamps come from each client's clock, so a badly skewed clock can win ties
   for simultaneous claims. Only simultaneous claims are affected.
 - Anyone who reads the page's memory can see the solution; this is a casual game,
@@ -127,8 +188,9 @@ A joining client sends `announce` plus `query`. If no sync arrives within 1.5 s
 
 ## Tests
 
-- `tests/sudoku.test.cjs`, `tests/sudoku-session.test.cjs` (part of `npm test`):
-  generator determinism and uniqueness, both rule modes, convergence in all
+- `tests/sudoku.test.cjs`, `tests/sudoku-session.test.cjs`, `tests/sudoku-series.test.cjs`
+  (part of `npm test`): generator determinism and uniqueness (9x9 and 6x6), derived series seeds,
+  the leader and ready check, series results, both rule modes, convergence in all
   message orders, snapshot merge, corner-note placement, the undo stack, and the
   validation of saved sessions and wire payloads.
 - `tests/browser/sudoku.test.cjs` (`npm run test:browser`): two and three
@@ -137,3 +199,10 @@ A joining client sends `announce` plus `query`. If no sync arrives within 1.5 s
   single player on phone and desktop viewports: no page scroll, every control on
   screen, corner/centre notes, colors, undo/redo, hints in Free entry, and
   resuming the same puzzle after the home menu.
+- `tests/browser/sudoku-lobby.test.cjs`: the lobby lists games with their setup, a
+  6x6 series game, joining from the list, the ready check with a real 5 second
+  countdown that can be called off, a together-game closing to newcomers, a series
+  moving from puzzle to puzzle with totals (and a late joiner receiving them), and every
+  screen fitting a 360x560 phone.
+- `tests/browser/sudoku-notes.test.cjs`: notes cleaned around a placed digit (own and
+  another player's, one undo step, switchable) and the SudokuPad colours and wedges.
