@@ -37,7 +37,8 @@ hints, menu | 3x3 pad | the four input modes; erase under the pad.
   remove cells (for phones), Shift+arrows to extend. Digits, notes, colors and
   erase then apply to every selected cell; a note or color is removed from all of
   them when every selected cell already has it. One undo step reverts a whole press.
-  Peers and equal digits are highlighted for the last selected cell.
+  Peers and equal digits are highlighted for the last selected cell. A press beside
+  the board and the controls (header, empty space) or Escape deselects.
 - **Corner notes** are kept in digit order and placed alternately left/right,
   row by row from the top down, so they never use the middle column
   (`cornerSlot` in `sudoku.logic.ts`). **Centre notes** are one line, two above five digits.

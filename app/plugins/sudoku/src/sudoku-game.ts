@@ -394,6 +394,17 @@ export class SudokuGame extends PageElement {
     this.dragging = false;
   };
 
+  /** A press beside the board and the controls (header, empty space) deselects. */
+  private onBackgroundDown = (event: PointerEvent) => {
+    if (!this.selection.length || (event.target as Element).closest("[data-cell], .sdk-controls, .sdk-multi, .sdk-solved, dialog")) return;
+    this.clearSelection();
+  };
+
+  private clearSelection() {
+    this.selection = [];
+    this.sudoku.selectCell(-1);
+  }
+
   private onKeyDown = (event: KeyboardEvent) => {
     if (!this.joined || this.menuOpen || event.metaKey && !event.ctrlKey) return;
     const target = event.target as HTMLElement | null;
@@ -411,6 +422,8 @@ export class SudokuGame extends PageElement {
       this.press(digit, this.entryMode === "colour" ? "colour" : event.shiftKey ? "corner" : event.altKey ? "centre" : this.entryMode);
     } else if (key === "Backspace" || key === "Delete" || key === "0") {
       this.erase();
+    } else if (key === "Escape" && this.selection.length) {
+      this.clearSelection();
     } else if (key === " ") {
       this.entryMode = MODES[(MODES.indexOf(this.entryMode) + 1) % MODES.length];
     } else if (key.startsWith("Arrow")) {
@@ -672,7 +685,7 @@ export class SudokuGame extends PageElement {
     const round = this.sudoku.round;
     const online = [...this.sudoku.players.keys()].filter(id => this.sudoku.isOnline(id)).length;
     return html`
-      <div class="sdk-app">
+      <div class="sdk-app" @pointerdown=${this.onBackgroundDown}>
         <header class="sdk-head">
           <h1>Sudoku</h1>
           <span class="sdk-room" title="Room code">${this.roomCode}</span>

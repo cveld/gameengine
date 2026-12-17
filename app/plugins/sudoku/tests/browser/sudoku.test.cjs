@@ -419,4 +419,35 @@ test("sudoku: on a touch screen dragging a finger over cells selects them, and t
   await p.context().close();
 });
 
+test("sudoku: pressing beside the board and the controls, or Escape, deselects", { skip }, async () => {
+  for (const viewport of [{ width: 390, height: 700 }, { width: 1100, height: 800 }]) {
+    const p = await setup(viewport, "SDKX2");
+    const selected = () => p.locator(".sdk-cell.selected").count();
+    const { cell } = await emptyCellOf(p);
+    await p.click(`[data-cell="${cell}"]`);
+    assert.equal(await selected(), 1);
+    // Controls keep the selection and work on it.
+    await p.click(".sdk-mode[data-mode='corner']");
+    await p.click(".sdk-key[data-digit='3']");
+    await p.click("#sudokuMulti"); await p.click("#sudokuMulti");
+    assert.equal(await selected(), 1, "controls do not deselect");
+    // The header, and on wide screens the empty space beside the board.
+    await p.click(".sdk-head h1");
+    assert.equal(await selected(), 0, `${viewport.width}: header deselects`);
+    await p.click(`[data-cell="${cell}"]`);
+    const stage = await p.locator(".sdk-stage").boundingBox(), board = await p.locator(".sdk-board").boundingBox();
+    if (stage.x + stage.width - (board.x + board.width) > 20) {
+      await p.mouse.click(board.x + board.width + 10, board.y + board.height / 2);
+      assert.equal(await selected(), 0, "space beside the board deselects");
+      await p.click(`[data-cell="${cell}"]`);
+    }
+    await p.keyboard.press("Escape");
+    assert.equal(await selected(), 0, "Escape deselects");
+    // Others no longer see a cursor either, and digits go nowhere without a selection.
+    await p.click(".sdk-key[data-digit='4']");
+    assert.equal(await p.locator(".sdk-corner").count(), 1, "nothing was added without a selection");
+    await p.context().close();
+  }
+});
+
 finish();
