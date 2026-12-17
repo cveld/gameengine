@@ -1,0 +1,16 @@
+{
+  "id": "sudoku",
+  "title": "Multiplayer Sudoku",
+  "description": "Race your friends to fill the same grid, live",
+  "icon": {
+    "bootstrap": "bi-grid-3x3"
+  },
+  "order": 110,
+  "route": "/sudoku",
+  "pages": [
+    {
+      "route": "/sudoku",
+      "html": "pages/index.html"
+    }
+  ]
+}
