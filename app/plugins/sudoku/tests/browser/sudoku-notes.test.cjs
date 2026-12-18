@@ -98,23 +98,44 @@ test("sudoku colours: the palette is SudokuPad's, one colour fills a cell and se
   const style = async cell => p.getAttribute(`[data-cell="${cell}"] .sdk-colour`, "style");
   await p.click(".sdk-swatch[data-colour='3']");
   assert.match(await style(40), /background: #a1ff73/, "a single color fills the cell");
-  // Several colours: equal wedges, in palette order counter-clockwise with the first at the bottom.
-  await click(p, 41);
-  for (const c of [0, 1, 4]) await p.click(`.sdk-swatch[data-colour='${c}']`);
-  const wedges = await style(41);
-  assert.match(wedges, /conic-gradient/);
-  const stops = [...wedges.matchAll(/(#[0-9a-f]{6}) (\d+(?:\.\d+)?)deg (\d+(?:\.\d+)?)deg/g)].map(m => ({ hex: m[1], from: Number(m[2]), to: Number(m[3]) }));
-  const wedge = c => stops.find(s => s.hex === palette[c]);
-  assert.equal(stops.length, 3);
-  for (const s of stops) assert.ok(Math.abs(s.to - s.from - 120) < 0.01, "three equal wedges");
-  assert.ok(wedge(0).from === 120 && wedge(0).to === 240, "the first colour (red) is centred at the bottom");
-  assert.ok(wedge(1).from === 0 && wedge(1).to === 120, "the next one (orange) follows counter-clockwise, upper right");
-  assert.ok(wedge(4).from === 240 && wedge(4).to === 360, "then teal on the left");
+  // Several colours: equal wedges in palette order, counter-clockwise, the first starting at 240 degrees
+  // (counted counter-clockwise from the right), as measured on SudokuPad.
+  const wedgesOf = async cell => {
+    const css = await style(cell);
+    assert.match(css, /conic-gradient/);
+    return [...css.matchAll(/(#[0-9a-f]{6}) (\d+(?:\.\d+)?)deg (\d+(?:\.\d+)?)deg/g)].map(m => ({ hex: m[1], from: Number(m[2]), to: Number(m[3]) }));
+  };
+  // The colour in the direction `deg` (counter-clockwise from the right); conic-gradient counts clockwise from the top.
+  const colourAt = (stops, deg) => {
+    const css = (((90 - deg) % 360) + 360) % 360;
+    return stops.find(s => css >= s.from && css < s.to)?.hex;
+  };
+  const paintCell = async (cell, colours) => {
+    await click(p, cell);
+    for (const c of colours) await p.click(`.sdk-swatch[data-colour='${c}']`);
+    return wedgesOf(cell);
+  };
+  // Three colours (red, orange, teal): boundaries at 0, 120 and 240; red lower right, orange upper right, teal left.
+  const three = await paintCell(41, [0, 1, 4]);
+  assert.equal(three.reduce((sum, s) => sum + s.to - s.from, 0), 360);
+  for (const [deg, c] of [[300, 0], [60, 1], [180, 4]]) assert.equal(colourAt(three, deg), palette[c], `${deg} degrees`);
+  assert.equal(colourAt(three, 359), palette[0]);
+  assert.equal(colourAt(three, 1), palette[1]);
+  // Two colours (orange, teal): the split is at 60 and 240; orange lower right, teal upper left.
+  const two = await paintCell(43, [1, 4]);
+  for (const [deg, c] of [[300, 1], [0, 1], [30, 1], [90, 4], [180, 4], [230, 4]]) assert.equal(colourAt(two, deg), palette[c], `${deg} degrees`);
+  // Four colours (teal, cyan, pink, tan), 90 degrees each from 240: teal 240-330, cyan 330-60, pink 60-150, tan 150-240.
+  const four = await paintCell(44, [4, 5, 7, 8]);
+  for (const [deg, c] of [[285, 4], [15, 5], [105, 7], [195, 8]]) assert.equal(colourAt(four, deg), palette[c], `${deg} degrees`);
   // Nine colours make a wheel; the selected cell's colours are marked on the pad.
   await click(p, 42);
   for (let c = 0; c < 9; c++) await p.click(`.sdk-swatch[data-colour='${c}']`);
   assert.equal(await p.locator(".sdk-swatch .sw.on").count(), 9);
-  assert.equal([...(await style(42)).matchAll(/deg/g)].length, 18, "nine wedges, each with two angles");
+  const nine = await wedgesOf(42);
+  assert.equal(new Set(nine.map(s => s.hex)).size, 9, "nine wedges");
+  assert.equal(nine.reduce((sum, s) => sum + s.to - s.from, 0), 360);
+  // Red starts at 240 degrees and spans 40 (as measured: red 238-278, orange 278-322, ... beige 198-236).
+  for (const [deg, c] of [[260, 0], [300, 1], [340, 2], [20, 3], [60, 4], [100, 5], [140, 6], [180, 7], [220, 8]]) assert.equal(colourAt(nine, deg), palette[c], `${deg} degrees`);
   await p.click(".sdk-swatch[data-colour='0']");
   assert.equal(await p.locator(".sdk-swatch .sw.on").count(), 8);
   await p.context().close();

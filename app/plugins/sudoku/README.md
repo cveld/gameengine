@@ -56,8 +56,10 @@ hints, menu | 3x3 pad | the four input modes; erase under the pad.
   `#46c1e2` / purple `#8f77ff`, pink `#fd71a0`, tan `#d5bdb9`. The pad shows them as
   coloured squares on white keys, always nine (also in 6x6; digits 1-9 pick them).
   One color fills the cell; several are equal pie wedges in palette order,
-  counter-clockwise, the first (lowest in the palette) centred at the bottom
-  (`paint()` in `sudoku-game.ts`).
+  counter-clockwise, the first wedge (lowest in the palette) always starting at
+  240 degrees, counted counter-clockwise from the right: 2 colours split the cell
+  at 60/240 degrees, 3 at 0/120/240, 9 at 240 + 40k (measured on SudokuPad;
+  `paint()` in `sudoku-game.ts`).
 - **The pad keys follow the mode**, as in SudokuPad: a big digit (with how many are left) in digit mode, a small centred digit for centre notes, and a small digit in the key's own corner for corner notes (1 top-left ... 9 bottom-right).
 - **Several cells at once:** drag over cells (mouse or touch; the board uses `touch-action: none`), Ctrl/Shift-click to
   toggle a cell, the **Multi** switch in the header to make plain taps add and

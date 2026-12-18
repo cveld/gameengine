@@ -50,10 +50,15 @@ const digitFromKey = (event: KeyboardEvent): number => {
   return m ? Number(m[1]) : 0;
 };
 
+/** Where the first wedge starts, in degrees counter-clockwise from "right" (as measured on SudokuPad). */
+const WEDGES_START = 240;
+
 /**
  * A cell background for one or more colors, as in SudokuPad: one color fills the
  * cell, several are equal pie wedges. The colors are taken in palette order,
- * counter-clockwise, the first one (lowest in the palette) centred at the bottom.
+ * counter-clockwise, and the first wedge always starts at 240 degrees (lower right,
+ * counting counter-clockwise from the right): two colors split the cell at 60 and
+ * 240, three at 0, 120 and 240, nine at 240 + 40k.
  */
 export function paint(colours: Set<number>): string {
   const list = sorted(colours);
@@ -61,11 +66,12 @@ export function paint(colours: Set<number>): string {
   const width = 360 / list.length;
   const wedges: { from: number; to: number; color: string }[] = [];
   list.forEach((index, i) => {
-    const from = (((180 - i * width - width / 2) % 360) + 360) % 360;
+    // conic-gradient counts clockwise from the top: css = 90 - math angle.
+    const from = (((90 - WEDGES_START - (i + 1) * width) % 360) + 360) % 360;
     const to = from + width;
     const color = PAINT[index];
-    if (to <= 360) wedges.push({ from, to, color });
-    else { wedges.push({ from, to: 360, color }, { from: 0, to: to - 360, color }); }
+    if (to <= 360.0001) wedges.push({ from, to: Math.min(to, 360), color });
+    else wedges.push({ from, to: 360, color }, { from: 0, to: to - 360, color });
   });
   wedges.sort((a, b) => a.from - b.from);
   return `conic-gradient(${wedges.map(w => `${w.color} ${w.from}deg ${w.to}deg`).join(", ")})`;
