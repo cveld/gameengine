@@ -170,7 +170,7 @@ export class SudokuService {
 
   /** Total points per player over the series so far (the current puzzle included). */
   standings(): Map<string, number> {
-    return totals(this.results, this.spec && this.round ? { index: this.spec.seriesIndex, scores: this.round.scores() } : undefined);
+    return totals(this.results, this.spec && this.round ? { index: this.round.n, scores: this.round.scores() } : undefined);
   }
 
   // --- Joining and creating ---------------------------------------------------
@@ -483,7 +483,7 @@ export class SudokuService {
     const round = this.round, spec = this.spec;
     if (!round || !spec || this.phase !== "playing" || !round.isComplete() || this.recorded === round.key) return;
     this.recorded = round.key;
-    recordResult(this.results, spec.seriesIndex, round.scores());
+    recordResult(this.results, round.n, round.scores());
     if (spec.seriesIndex < spec.seriesTotal) this.endsAt = Date.now() + COUNTDOWN_MS;
   }
 

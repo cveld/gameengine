@@ -90,7 +90,7 @@ test("rounds and payloads from other clients are validated; missing fields mean 
 });
 
 test("series results and lobby announcements are validated", () => {
-  assert.deepEqual(wire.cleanResults([[1, [["a", 120], ["b", 3]]], [2, [["a", -5], [7, 1]]], [99, []], "x"]), { 1: { a: 120, b: 3 }, 2: {} });
+  assert.deepEqual(wire.cleanResults([[1, [["a", 120], ["b", 3]]], [2, [["a", -5], [7, 1]]], [0, []], [1e6 + 1, []], "x"]), { 1: { a: 120, b: 3 }, 2: {} });
   assert.deepEqual(wire.cleanResults("nope"), {});
   const game = { code: "AB12", host: "Carl", size: 6, start: "together", seriesTotal: 5, seriesIndex: 2, difficulty: "easy", mode: "free", players: 3, phase: "waiting", open: true };
   assert.deepEqual(wire.cleanLobbyGame(game), game);
@@ -98,4 +98,13 @@ test("series results and lobby announcements are validated", () => {
     assert.equal(wire.cleanLobbyGame({ ...game, ...bad }), undefined, JSON.stringify(bad));
   }
   assert.equal(wire.cleanLobbyGame({ ...game, open: "yes" }).open, false);
+});
+
+test("results of many puzzles (New puzzle) are kept per round, newest first, and validated", () => {
+  const results = {};
+  for (let n = 1; n <= 250; n++) results[n] = { me: n };
+  const sent = wire.resultsToWire(results);
+  assert.equal(sent.length, 200);
+  assert.equal(sent[0][0], 250, "the newest puzzle goes first");
+  assert.deepEqual(Object.keys(wire.cleanResults([[40, [["me", 5]]], [0, [["me", 5]]], [2000000, [["me", 5]]]])), ["40"], "round numbers are 1..1e6");
 });

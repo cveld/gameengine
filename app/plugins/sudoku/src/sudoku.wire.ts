@@ -104,11 +104,13 @@ export function cleanPhase(phase: unknown, epoch: unknown): PhasePayload | undef
 }
 
 /** Per-puzzle results in their wire form (index, [player, points][]) back to the in-memory record. */
+const MAX_RESULTS = 200;
+
 export function cleanResults(value: unknown): Results {
   const out: Results = {};
   if (!Array.isArray(value)) return out;
-  for (const entry of value.slice(0, 9)) {
-    if (!Array.isArray(entry) || !isInt(entry[0]) || entry[0] < 1 || entry[0] > 9 || !Array.isArray(entry[1])) continue;
+  for (const entry of value.slice(0, MAX_RESULTS)) {
+    if (!Array.isArray(entry) || !isInt(entry[0]) || entry[0] < 1 || entry[0] > 1e6 || !Array.isArray(entry[1])) continue;
     const row: Record<string, number> = {};
     for (const pair of entry[1].slice(0, 32)) {
       if (Array.isArray(pair) && isId(pair[0]) && isInt(pair[1]) && pair[1] >= 0 && pair[1] <= 1e6) row[pair[0]] = pair[1];
@@ -118,8 +120,10 @@ export function cleanResults(value: unknown): Results {
   return out;
 }
 
+/** The newest `MAX_RESULTS` puzzles go on the wire (a room can play many puzzles with "New puzzle"). */
 export const resultsToWire = (results: Results): SyncPayload["results"] =>
-  Object.entries(results).map(([index, row]) => [Number(index), Object.entries(row)]);
+  Object.entries(results).map(([n, row]): [number, [string, number][]] => [Number(n), Object.entries(row)])
+    .sort((a, b) => b[0] - a[0]).slice(0, MAX_RESULTS);
 
 /** A lobby announcement, checked; undefined when malformed. */
 export function cleanLobbyGame(value: unknown): LobbyGame | undefined {

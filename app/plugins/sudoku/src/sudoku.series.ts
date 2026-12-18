@@ -94,7 +94,11 @@ export function leaderMove(phase: Phase, members: readonly Member[]): Phase | un
 
 // --- Results over a series --------------------------------------------------------
 
-/** Points per player of each finished puzzle: series index -> player -> points. */
+/**
+ * Points per player of each finished puzzle: round number `n` -> player -> points. Keyed by `n`, not by
+ * the index in a series: every puzzle of a room has its own `n`, also the ones started with "New puzzle"
+ * (those are all index 1 of a series of one, and would overwrite each other).
+ */
 export type Results = Record<number, Record<string, number>>;
 
 export function recordResult(results: Results, index: number, scores: readonly Score[]): void {

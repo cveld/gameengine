@@ -794,12 +794,13 @@ export class SudokuGame extends PageElement {
           </p>
 
           <h3 class="h6">${series ? "Series scores" : "Scores"}</h3>
+          <p class="small text-muted mb-1">The bold number is the total over all puzzles in this room; the small figures belong to this puzzle.</p>
           <ul class="list-group mb-3">
             ${rows.map(({ p, s, total }) => html`
               <li class="list-group-item d-flex align-items-center gap-2 py-1 ${this.sudoku.isOnline(p.clientId) ? "" : "text-muted"}">
                 <span class="sdk-dot" style="background: ${this.color(p.clientId)}"></span>
                 <span class="flex-grow-1 text-truncate">${p.name}${p.clientId === this.sudoku.clientId ? " (you)" : ""}</span>
-                <small class="text-muted">${series ? "this puzzle: " : ""}${s?.correct ?? 0} ✓${round.mode === "check" ? html` · ${s?.mistakes ?? 0} ✗` : nothing}</small>
+                <small class="text-muted">${s?.correct ?? 0} ✓${round.mode === "check" ? html` · ${s?.mistakes ?? 0} ✗` : nothing} · ${s?.points ?? 0} pts</small>
                 <strong>${total}</strong>
               </li>`)}
           </ul>
@@ -868,12 +869,15 @@ export class SudokuGame extends PageElement {
   private banner() {
     const spec = this.sudoku.spec!;
     const status = this.sudoku.status;
-    const { names, points } = this.bestOf(this.sudoku.standings());
+    const round = this.sudoku.round!;
+    // The winner of a single puzzle is decided on that puzzle; the winner of a series on the total of all its puzzles.
+    const series = spec.seriesTotal > 1;
+    const { names, points } = this.bestOf(series ? this.sudoku.standings() : new Map(round.scores().map(s => [s.clientId, s.points])));
     if (status === "between") {
       return html`<div class="sdk-solved" role="status" id="sudokuBanner">Puzzle ${spec.seriesIndex} of ${spec.seriesTotal} solved! Next puzzle in <strong>${this.secondsLeft}</strong>…</div>`;
     }
-    if (spec.seriesTotal > 1) {
-      return html`<div class="sdk-solved" role="status" id="sudokuBanner">Series finished! ${names ? html`Winner: <strong>${names}</strong> (${points})` : nothing}
+    if (series) {
+      return html`<div class="sdk-solved" role="status" id="sudokuBanner">Series finished! ${names ? html`Winner: <strong>${names}</strong> (${points} in total)` : nothing}
         <button class="btn btn-sm btn-light ms-2" @click=${() => this.openMenu()}>Scores</button></div>`;
     }
     return html`<div class="sdk-solved" role="status" id="sudokuBanner">Puzzle solved! ${names ? html`Winner: <strong>${names}</strong> (${points})` : nothing}

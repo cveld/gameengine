@@ -129,9 +129,16 @@ make that work:
    and its `n` is one higher than the puzzle before, so every client works out the
    next puzzle by itself 5 seconds after noticing that one is solved. A fill that
    arrives for the *next* puzzle makes a client that is still waiting move on first.
-   The points of each finished puzzle are kept per series index (`Results`, merged
+   The points of each finished puzzle are kept per round number `n` (`Results`, merged
    per player with `max`) so nothing is counted twice and a late joiner receives them
-   in the sync.
+   in the sync (the newest 200 puzzles). Not per series index: every "New puzzle" is
+   index 1 of a series of one, so those results used to overwrite each other.
+
+   **What the screen shows:** the strip and the bold number in the menu are the
+   *total* of all finished puzzles in the room plus the live score of the puzzle in
+   play (an unfinished puzzle that is replaced counts for nothing). The small figures
+   in the menu are the current puzzle. The banner of a single puzzle names the winner
+   of that puzzle with its points; the banner of a series the winner of the total.
 5. **One leader moves the phase.** A game that starts together is in phase `waiting`,
    `countdown` or `playing`, counted by an `epoch` that only grows. Ready flags
    travel in the announcements. The oldest online player (the leader, by

@@ -108,6 +108,40 @@ test("sudoku lobby: in an empty room you can set up a game of your own", { skip 
   await guest.context().close();
 });
 
+test("sudoku lobby: points of every finished puzzle add up in a room, the banner names the winner of that puzzle", { skip }, async () => {
+  const host = await open("Hana");
+  host.on("dialog", d => d.accept());
+  await create(host, { difficulty: "easy" });
+  await host.waitForSelector(".sdk-board");
+  const total = () => host.textContent('[data-player="Hana"] .sdk-points').then(Number);
+  await solve(host);
+  await host.waitForSelector("#sudokuBanner");
+  const first = await total();
+  assert.ok(first > 0);
+  assert.match(await host.textContent("#sudokuBanner"), new RegExp(`Winner: Hana \\(${first}\\)`));
+
+  // "New puzzle": the strip counts on from the total while the new puzzle is played (it used to stay on the old figure).
+  await host.click("#sudokuMenu");
+  await host.click("#sudokuNew");
+  await host.waitForFunction(() => !document.querySelector("#sudokuBanner"));
+  assert.equal(await total(), first, "nothing played yet in the new puzzle");
+  await host.evaluate(() => {
+    const game = document.querySelector("sudoku-game"), r = game.sudoku.round;
+    const cell = [...Array(r.cells).keys()].find(c => !r.isLocked(c));
+    game.sudoku.fill(cell, r.puzzle.solution[cell]);
+  });
+  await host.waitForFunction(expected => Number(document.querySelector('[data-player="Hana"] .sdk-points').textContent) === expected, first + 10);
+
+  // Solved: the banner shows the score of this puzzle, the strip the total of both.
+  await solve(host);
+  await host.waitForSelector("#sudokuBanner");
+  const second = await total();
+  assert.ok(second > first + 10, "the total grew with the second puzzle");
+  const puzzle2 = second - first;
+  assert.match(await host.textContent("#sudokuBanner"), new RegExp(`Winner: Hana \\(${puzzle2}\\)`));
+  await host.context().close();
+});
+
 test("sudoku lobby: a game that starts together waits for everyone to be ready, counts down 5 seconds, and can be called off", { skip }, async () => {
   const host = await open("Hana");
   await create(host, { size: 6, start: "together", series: 1 });
@@ -197,7 +231,7 @@ test("sudoku lobby: a series of five moves on by itself, scores add up, and a la
   // The last puzzle ends the series with a winner and the total of all five.
   await solve(host);
   await host.waitForSelector("#sudokuBanner:has-text('Series finished')");
-  assert.match(await host.textContent("#sudokuBanner"), new RegExp(`Winner: Hana \\(${perPuzzle * 5}\\)`));
+  assert.match(await host.textContent("#sudokuBanner"), new RegExp(`Winner: Hana \\(${perPuzzle * 5} in total\\)`));
   assert.equal(await points(host), perPuzzle * 5);
   await guest.waitForSelector("#sudokuBanner:has-text('Series finished')", { timeout: 10000 });
   assert.equal(await guest.locator("#sudokuSeries").textContent().then(t => t.trim()), "Puzzle 5/5");
