@@ -2,13 +2,19 @@
 // Browser test (run `npm run build` first, then `npm run test:browser`).
 const browserSuite = require("../../../../tests/helpers/browser-suite.cjs");
 const { test, assert, page, site, skip, finish } = browserSuite();
+// A room nobody is in shows "Nobody is here"; start a game there (a room with players syncs by itself).
+const enterRoom = async p => {
+  await p.waitForSelector(".sdk-board, #sudokuStartHere", { timeout: 15000 });
+  if (await p.$("#sudokuStartHere")) await p.click("#sudokuStartHere");
+  await p.waitForSelector(".sdk-board", { timeout: 15000 });
+};
 
 const join = async (room, name, options = {}) => {
   const p = await page({ viewport: { width: 1100, height: 800 }, ...options });
   await p.goto(`${site.origin}/sudoku?room=${room}`);
   await p.fill("#sudokuName", name);
   await p.click("#sudokuJoin");
-  await p.waitForSelector(".sdk-board", { timeout: 15000 });
+  await enterRoom(p);
   return p;
 };
 const click = (p, cell) => p.click(`[data-cell="${cell}"]`);

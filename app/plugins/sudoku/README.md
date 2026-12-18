@@ -123,8 +123,8 @@ make that work:
    In Instant check wrong digits never become entries; they only raise the player's
    mistake count, merged with `max`.
 3. **Rounds are ordered.** A new puzzle uses `n + 1`. A round replaces another when
-   it has a higher `n`, or the same `n` and a lower `seed`. The first round of an
-   empty room is provisional (`n = 0`) and loses to any real round.
+   it has a higher `n`, or the same `n` and a lower `seed`. A room nobody is in has
+   no round: a newcomer does not guess one (see below).
 4. **A series needs no messages.** The seed of puzzle k is `deriveSeed(seriesSeed, k)`
    and its `n` is one higher than the puzzle before, so every client works out the
    next puzzle by itself 5 seconds after noticing that one is solved. A fill that
@@ -151,15 +151,19 @@ messages (`connectionid`). Payloads from other clients are validated
 | `sudoku.announce` | player (with `ready`) + current round id + phase epoch | Join and 5 s heartbeat. A peer that sees a newer round or epoch asks for a sync, one that sees an older one sends it ours. |
 | `sudoku.query` | none | A newcomer asks everyone to announce and sync. |
 | `sudoku.sync` | round spec, entries, mistakes, players, phase, epoch, series results | Full state; merged into the local round. Entries are `[cell, by, ts, digit]`; the digit is missing in older messages and then means the solution. Missing setup fields mean a free-to-join single 9x9 puzzle. |
-| `sudoku.newgame` | a round spec | A new puzzle for the room (single-puzzle games, and the provisional first one). |
+| `sudoku.newgame` | a round spec | A new puzzle for the room (single-puzzle games). |
 | `sudoku.phase` | `{ phase, epoch }` | The leader starts or calls off the countdown, or starts the game. The higher `epoch` wins. |
 | `sudoku.fill` | `{ n, seed, clientId, cell, digit, ts }` | A player's attempt (digit 0 erases). Ignored when it is for another round. |
 | `sudoku.cursor` | `{ clientId, cell }` | The cell a player selected (outlined in their color). |
 | `sudoku.leave` | `{ clientId }` | Explicit leave. A silent peer is dropped from "online" after 15 s. |
 
 A joining client sends `announce` plus `query`. If no sync arrives within 1.5 s
-(and the connection is up) it starts a provisional first puzzle (9x9, join anytime,
-single).
+(and the connection is up) the room counts as empty: the screen says nobody is
+there and offers to start a new game in the room (`startHere`, with the same set-up
+form as the lobby) or to go back. The set-up of an earlier game is only known to its
+players, so no puzzle is guessed (a made-up 9x9 used to jump to the real 6x6 game when
+an earlier player came back). When a player with a game turns up, an empty-room
+screen switches to that game by itself (their announce makes us ask for a sync).
 
 The lobby uses messages without a room, heard by every client on the page:
 

@@ -224,7 +224,7 @@ export function generatePuzzle(seed: number, difficulty: Difficulty, size: Size 
 // --- Shared round state -------------------------------------------------------
 
 export interface RoundId {
-  /** Counts "new game" requests; 0 is the provisional first round of an empty room. */
+  /** Counts "new game" requests. */
   n: number;
   seed: number;
 }

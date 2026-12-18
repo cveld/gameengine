@@ -2,13 +2,19 @@
 // Browser test (run `npm run build` first, then `npm run test:browser`).
 const browserSuite = require("../../../../tests/helpers/browser-suite.cjs");
 const { test, assert, page, site, skip, finish } = browserSuite();
+// A room nobody is in shows "Nobody is here"; start a game there (a room with players syncs by itself).
+const enterRoom = async p => {
+  await p.waitForSelector(".sdk-board, #sudokuStartHere", { timeout: 15000 });
+  if (await p.$("#sudokuStartHere")) await p.click("#sudokuStartHere");
+  await p.waitForSelector(".sdk-board", { timeout: 15000 });
+};
 
 test("sudoku: players share a puzzle, claim cells, lose points on mistakes and late joiners catch up", { skip }, async () => {
   const join = async (p, name, room) => {
     await p.goto(`${site.origin}/sudoku?room=${room}`);
     await p.fill("#sudokuName", name);
     await p.click("#sudokuJoin");
-    await p.waitForSelector(".sdk-board", { timeout: 15000 });
+    await enterRoom(p);
   };
   const points = (p, name) => p.textContent(`[data-player="${name}"] .sdk-points`);
   // The puzzle's solution is only in memory; read it from the component like a cheater would.
@@ -88,7 +94,7 @@ const setup = async (viewport, room, name = "Solo", options = {}) => {
   await p.goto(`${site.origin}/sudoku?room=${room}`);
   await p.fill("#sudokuName", name);
   await p.click("#sudokuJoin");
-  await p.waitForSelector(".sdk-board", { timeout: 15000 });
+  await enterRoom(p);
   return p;
 };
 const pick = (p, cell) => p.click(`[data-cell="${cell}"]`);

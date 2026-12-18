@@ -201,11 +201,22 @@ export class SudokuGame extends PageElement {
     this.setRoomInUrl(room, replaceUrl);
   }
 
+  private setup(): Setup {
+    return { size: this.size, start: this.start, seriesTotal: this.seriesTotal, difficulty: this.difficulty, mode: this.ruleMode };
+  }
+
+  /** Starts a game in the room we joined when nobody was there. */
+  private startHere() {
+    this.sudoku.startHere(this.setup());
+    this.marks.clear();
+    this.undo.clear();
+  }
+
   /** Creates a game from the lobby form and enters it. */
   private createGame() {
     const name = this.name.trim();
     if (!name) return;
-    const setup: Setup = { size: this.size, start: this.start, seriesTotal: this.seriesTotal, difficulty: this.difficulty, mode: this.ruleMode };
+    const setup = this.setup();
     profile.setActive(name);
     this.recent = profile.recent();
     this.joined = true;
@@ -604,6 +615,38 @@ export class SudokuGame extends PageElement {
       </li>`;
   }
 
+  /** The game set-up form (grid, start, puzzles, difficulty, rules), shared by the lobby and an empty room. */
+  private setupForm() {
+    return html`
+                ${this.choice("Grid", SIZES, this.size, sizeLabel, v => (this.size = v), "sudokuSize")}
+                ${this.choice("Start", START_MODES, this.start, v => START_LABEL[v], v => (this.start = v), "sudokuStart")}
+                <p class="form-text mt-0">${this.start === "together"
+                  ? "Everybody who joins taps Ready; when all are ready a 5 second countdown starts the game for all of them. Nobody can join once it has started."
+                  : "The first puzzle starts at once and others can join at any time."}</p>
+                ${this.choice("Puzzles", SERIES_LENGTHS, this.seriesTotal, seriesLabel, v => (this.seriesTotal = v), "sudokuSeries")}
+                <p class="form-text mt-0">${this.seriesTotal === 1 ? "One puzzle; the best score wins." : "Five puzzles one after another (5 seconds in between); points add up and the best total wins."}</p>
+                <div class="row g-2 mb-2">
+                  <div class="col-6">
+                    <label class="form-label small mb-0" for="sudokuDifficulty">Difficulty</label>
+                    <select class="form-select form-select-sm" id="sudokuDifficulty" .value=${this.difficulty}
+                            @change=${(e: Event) => (this.difficulty = (e.target as HTMLSelectElement).value as Difficulty)}>
+                      ${DIFFICULTIES.map(d => html`<option value=${d} ?selected=${d === this.difficulty}>${titleCase(d)}</option>`)}
+                    </select>
+                  </div>
+                  <div class="col-6">
+                    <label class="form-label small mb-0" for="sudokuRules">Rules</label>
+                    <select class="form-select form-select-sm" id="sudokuRules" .value=${this.ruleMode}
+                            @change=${(e: Event) => (this.ruleMode = (e.target as HTMLSelectElement).value as RuleMode)}>
+                      ${RULE_MODES.map(r => html`<option value=${r} ?selected=${r === this.ruleMode}>${RULE_LABEL[r]}</option>`)}
+                    </select>
+                  </div>
+                </div>
+                <p class="form-text mt-0">${this.ruleMode === "check"
+                  ? "Instant check: a correct digit is yours (+10) and locked; a wrong digit is refused (−5)."
+                  : "Free entry: any digit stays until changed; correct digits lock. +10 per correct digit, no penalty."}</p>
+    `;
+  }
+
   private lobbyView() {
     const games = this.lobby.games.value;
     const named = !!this.name.trim();
@@ -648,33 +691,7 @@ export class SudokuGame extends PageElement {
           <div class="col-lg-6">
             <div class="card">
               <div class="card-body">
-                <h2 class="h5">Set up a game</h2>
-                ${this.choice("Grid", SIZES, this.size, sizeLabel, v => (this.size = v), "sudokuSize")}
-                ${this.choice("Start", START_MODES, this.start, v => START_LABEL[v], v => (this.start = v), "sudokuStart")}
-                <p class="form-text mt-0">${this.start === "together"
-                  ? "Everybody who joins taps Ready; when all are ready a 5 second countdown starts the game for all of them. Nobody can join once it has started."
-                  : "The first puzzle starts at once and others can join at any time."}</p>
-                ${this.choice("Puzzles", SERIES_LENGTHS, this.seriesTotal, seriesLabel, v => (this.seriesTotal = v), "sudokuSeries")}
-                <p class="form-text mt-0">${this.seriesTotal === 1 ? "One puzzle; the best score wins." : "Five puzzles one after another (5 seconds in between); points add up and the best total wins."}</p>
-                <div class="row g-2 mb-2">
-                  <div class="col-6">
-                    <label class="form-label small mb-0" for="sudokuDifficulty">Difficulty</label>
-                    <select class="form-select form-select-sm" id="sudokuDifficulty" .value=${this.difficulty}
-                            @change=${(e: Event) => (this.difficulty = (e.target as HTMLSelectElement).value as Difficulty)}>
-                      ${DIFFICULTIES.map(d => html`<option value=${d} ?selected=${d === this.difficulty}>${titleCase(d)}</option>`)}
-                    </select>
-                  </div>
-                  <div class="col-6">
-                    <label class="form-label small mb-0" for="sudokuRules">Rules</label>
-                    <select class="form-select form-select-sm" id="sudokuRules" .value=${this.ruleMode}
-                            @change=${(e: Event) => (this.ruleMode = (e.target as HTMLSelectElement).value as RuleMode)}>
-                      ${RULE_MODES.map(r => html`<option value=${r} ?selected=${r === this.ruleMode}>${RULE_LABEL[r]}</option>`)}
-                    </select>
-                  </div>
-                </div>
-                <p class="form-text mt-0">${this.ruleMode === "check"
-                  ? "Instant check: a correct digit is yours (+10) and locked; a wrong digit is refused (−5)."
-                  : "Free entry: any digit stays until changed; correct digits lock. +10 per correct digit, no penalty."}</p>
+                ${this.setupForm()}
                 <button class="btn btn-primary w-100" id="sudokuCreate" ?disabled=${!named} @click=${() => this.createGame()}>Create game</button>
                 ${named ? nothing : html`<div class="form-text">Enter your name first.</div>`}
               </div>
@@ -899,6 +916,20 @@ export class SudokuGame extends PageElement {
       ${this.menuDialog(round)}`;
   }
 
+  /** Nobody answered in this room: wait for the earlier players, or start a new game here. */
+  private emptyRoom() {
+    return html`
+      <main class="sdk-empty" id="sudokuEmpty">
+        <div class="card"><div class="card-body">
+          <h2 class="h5">Nobody is in room ${this.roomCode} right now</h2>
+          <p class="text-muted">If you played here before, the others can come back and you join their puzzle (this screen then switches to it by itself). Or set up a new game in this room:</p>
+          ${this.setupForm()}
+          <button class="btn btn-primary w-100" id="sudokuStartHere" @click=${() => this.startHere()}>Start a game here</button>
+          <button class="btn btn-link w-100 mt-1" @click=${() => this.exitRoom()}>Back to the lobby</button>
+        </div></div>
+      </main>`;
+  }
+
   render() {
     if (!this.joined) return this.lobbyView();
     const round = this.sudoku.round, spec = this.sudoku.spec;
@@ -918,7 +949,7 @@ export class SudokuGame extends PageElement {
           </span>
           ${round && !waiting ? this.strip(round) : nothing}
         </header>
-        ${!round || !spec ? html`<p class="text-muted p-3">Looking for players in room <strong>${this.roomCode}</strong>…</p>`
+        ${!round || !spec ? this.sudoku.empty ? this.emptyRoom() : html`<p class="text-muted p-3" id="sudokuLooking">Looking for players in room <strong>${this.roomCode}</strong>…</p>`
           : waiting ? this.waitingRoom(round) : html`
           <main class="sdk-stage">
             ${status === "between" || status === "finished" ? this.banner() : nothing}

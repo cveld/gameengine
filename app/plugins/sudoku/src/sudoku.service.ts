@@ -37,9 +37,6 @@ export const LobbyOps = {
 const HEARTBEAT_MS = 5000;
 const PEER_TIMEOUT_MS = 15000;
 const FIRST_ROUND_DELAY_MS = 1500;
-/** The setup of a room that nobody answers when a link is opened (an old link, or a room that ended). */
-const FALLBACK_SETUP: Setup = { size: 9, start: "free", seriesTotal: 1, difficulty: "medium", mode: "check" };
-
 const randomSeed = () => Math.floor(Math.random() * 0x100000000);
 
 /** What the player sees of the game as a whole. */
@@ -54,8 +51,10 @@ export type Status = "waiting" | "countdown" | "playing" | "between" | "finished
  *    the leader (the oldest player) starts a 5 second "countdown", then "playing";
  *  - the puzzles of a series have seeds derived from one base seed, so everybody
  *    moves on to the next puzzle by itself, 5 seconds after one is solved;
- *  - a newcomer asks the room for a sync; if nobody answers within a moment it
- *    starts a provisional puzzle itself.
+ *  - a newcomer asks the room for a sync; if nobody answers within a moment the
+ *    room counts as empty (`empty`): the newcomer waits for a player of the earlier
+ *    game to come back, or starts a new game in the room (`startHere`). The setup
+ *    of an earlier game is only known to its players, so no puzzle is guessed.
  */
 export class SudokuService {
   /** Fixed for a browser's room session (restored from storage after a page change). */
@@ -78,6 +77,9 @@ export class SudokuService {
   readonly feedback = new Emitter<FillFeedback>();
   /** A different puzzle replaced the previous one (new game, next in a series, or sync). */
   readonly roundChanged = new Emitter<void>();
+
+  /** Nobody answered the newcomer's sync request: the room has no game to show (yet). */
+  empty = false;
 
   private joinedAt = 0;
   private lastSeen = new Map<string, number>();
@@ -182,6 +184,7 @@ export class SudokuService {
     if (restore) this.clientId = restore.clientId;
     this.spec = undefined;
     this.round = undefined;
+    this.empty = false;
     this.phase = "playing";
     this.epoch = 0;
     this.ready = restore?.ready ?? false;
@@ -211,6 +214,18 @@ export class SudokuService {
     this.timer = window.setInterval(() => this.tick(), 500);
     this.changed();
     if (create) this.announceLobby();
+  }
+
+  /** Starts a new game in the room we joined, when nobody was there to tell us about one. */
+  startHere(setup: Setup): void {
+    if (!this.room || this.spec) return;
+    this.empty = false;
+    this.adopt(firstSpec(setup, randomSeed()));
+    this.phase = setup.start === "together" ? "waiting" : "playing";
+    this.epoch = 1;
+    this.announce();
+    this.changed();
+    this.announceLobby();
   }
 
   /** Creates a game in a new room and returns its code. */
@@ -291,13 +306,12 @@ export class SudokuService {
   private tick() {
     if (!this.room) return;
     const now = Date.now();
-    if (!this.spec && this.client.connected && now - this.joinedAt > FIRST_ROUND_DELAY_MS) {
-      // Nobody answered our sync request: start a provisional puzzle (n = 0, loses to any real game).
-      const spec = firstSpec(FALLBACK_SETUP, randomSeed(), 0);
-      this.adopt(spec);
-      this.send(SudokuOps.newGame, spec);
-    }
     let changed = false;
+    if (!this.spec && !this.empty && this.client.connected && now - this.joinedAt > FIRST_ROUND_DELAY_MS) {
+      // Nobody answered our sync request: there is nothing to show, and we do not guess a puzzle.
+      this.empty = true;
+      changed = true;
+    }
     for (const id of [...this.online]) {
       if (now - (this.lastSeen.get(id) ?? 0) > PEER_TIMEOUT_MS) {
         this.markOffline(id, false);
@@ -377,6 +391,8 @@ export class SudokuService {
       else if (supersedes(this.round, theirs) || this.epoch > theirEpoch) this.sendSync();
     } else if (!theirs && this.round) {
       this.sendSync();
+    } else if (theirs && !this.round) {
+      this.requestSync(); // somebody with a game turned up in a room we found empty
     }
     this.changed();
   }
@@ -423,6 +439,7 @@ export class SudokuService {
   private adopt(spec: RoundSpec) {
     if (this.round && !supersedes(spec, this.round)) return;
     this.spec = spec;
+    this.empty = false;
     this.round = roundFromSpec(spec);
     this.cursors.clear();
     this.endsAt = undefined;
