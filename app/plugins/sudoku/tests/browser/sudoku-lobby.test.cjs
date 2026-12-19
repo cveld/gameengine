@@ -69,79 +69,6 @@ test("sudoku lobby: games appear with their setup and joining opens them", { ski
   for (const p of [host, guest, other]) await p.context().close();
 });
 
-test("sudoku lobby: an empty room does not guess a puzzle; the earlier game shows up when its player comes back", { skip }, async () => {
-  const host = await open("Hana");
-  await create(host, { size: 6, difficulty: "easy" });
-  await host.waitForSelector(".sdk-board[data-size='6']");
-  const code = new URL(host.url()).searchParams.get("room");
-  const hostRound = await round(host);
-  // Hana goes to the home page: nobody is in the room now.
-  await host.goto(site.origin + "/");
-  await host.waitForSelector(".tile");
-
-  const guest = await page({ viewport: { width: 1100, height: 800 } });
-  await guest.goto(`${site.origin}/sudoku?room=${code}`);
-  await guest.fill("#sudokuName", "Ivo");
-  await guest.click("#sudokuJoin");
-  await guest.waitForSelector("#sudokuEmpty", { timeout: 15000 });
-  assert.equal(await guest.locator(".sdk-board").count(), 0, "no 9x9 puzzle is made up for a room nobody is in");
-  assert.match(await guest.textContent("#sudokuEmpty"), /Nobody is in room/);
-
-  // Hana comes back (her browser resumes the room): the guest's screen shows her 6x6 puzzle.
-  await host.goto(site.origin + "/sudoku");
-  await guest.waitForSelector(".sdk-board[data-size='6']", { timeout: 15000 });
-  assert.equal(await round(guest), hostRound, "the same puzzle");
-  assert.equal(await guest.locator("#sudokuEmpty").count(), 0);
-  for (const p of [host, guest]) await p.context().close();
-});
-
-test("sudoku lobby: in an empty room you can set up a game of your own", { skip }, async () => {
-  const guest = await page({ viewport: { width: 1100, height: 800 } });
-  await guest.goto(`${site.origin}/sudoku?room=NOBD`);
-  await guest.fill("#sudokuName", "Ivo");
-  await guest.click("#sudokuJoin");
-  await guest.waitForSelector("#sudokuEmpty", { timeout: 15000 });
-  await guest.click('#sudokuSize [data-value="6"]');
-  await guest.click("#sudokuStartHere");
-  await guest.waitForSelector(".sdk-board[data-size='6']");
-  assert.equal(new URL(guest.url()).searchParams.get("room"), "NOBD");
-  await guest.context().close();
-});
-
-test("sudoku lobby: points of every finished puzzle add up in a room, the banner names the winner of that puzzle", { skip }, async () => {
-  const host = await open("Hana");
-  host.on("dialog", d => d.accept());
-  await create(host, { difficulty: "easy" });
-  await host.waitForSelector(".sdk-board");
-  const total = () => host.textContent('[data-player="Hana"] .sdk-points').then(Number);
-  await solve(host);
-  await host.waitForSelector("#sudokuBanner");
-  const first = await total();
-  assert.ok(first > 0);
-  assert.match(await host.textContent("#sudokuBanner"), new RegExp(`Winner: Hana \\(${first}\\)`));
-
-  // "New puzzle": the strip counts on from the total while the new puzzle is played (it used to stay on the old figure).
-  await host.click("#sudokuMenu");
-  await host.click("#sudokuNew");
-  await host.waitForFunction(() => !document.querySelector("#sudokuBanner"));
-  assert.equal(await total(), first, "nothing played yet in the new puzzle");
-  await host.evaluate(() => {
-    const game = document.querySelector("sudoku-game"), r = game.sudoku.round;
-    const cell = [...Array(r.cells).keys()].find(c => !r.isLocked(c));
-    game.sudoku.fill(cell, r.puzzle.solution[cell]);
-  });
-  await host.waitForFunction(expected => Number(document.querySelector('[data-player="Hana"] .sdk-points').textContent) === expected, first + 10);
-
-  // Solved: the banner shows the score of this puzzle, the strip the total of both.
-  await solve(host);
-  await host.waitForSelector("#sudokuBanner");
-  const second = await total();
-  assert.ok(second > first + 10, "the total grew with the second puzzle");
-  const puzzle2 = second - first;
-  assert.match(await host.textContent("#sudokuBanner"), new RegExp(`Winner: Hana \\(${puzzle2}\\)`));
-  await host.context().close();
-});
-
 test("sudoku lobby: a game that starts together waits for everyone to be ready, counts down 5 seconds, and can be called off", { skip }, async () => {
   const host = await open("Hana");
   await create(host, { size: 6, start: "together", series: 1 });
@@ -264,6 +191,124 @@ test("sudoku lobby: every screen of a 6x6 series game fits a small phone without
   const head = await p.locator(".sdk-head").boundingBox();
   assert.ok(head.height < 130, `header height ${head.height}`);
   await p.context().close();
+});
+
+test("sudoku lobby: an empty room does not guess a puzzle; the earlier game shows up when its player comes back", { skip }, async () => {
+  const host = await open("Hana");
+  await create(host, { size: 6, difficulty: "easy" });
+  await host.waitForSelector(".sdk-board[data-size='6']");
+  const code = new URL(host.url()).searchParams.get("room");
+  const hostRound = await round(host);
+  // Hana goes to the home page: nobody is in the room now.
+  await host.goto(site.origin + "/");
+  await host.waitForSelector(".tile");
+
+  const guest = await page({ viewport: { width: 1100, height: 800 } });
+  await guest.goto(`${site.origin}/sudoku?room=${code}`);
+  await guest.fill("#sudokuName", "Ivo");
+  await guest.click("#sudokuJoin");
+  await guest.waitForSelector("#sudokuEmpty", { timeout: 15000 });
+  assert.equal(await guest.locator(".sdk-board").count(), 0, "no 9x9 puzzle is made up for a room nobody is in");
+  assert.match(await guest.textContent("#sudokuEmpty"), /Nobody is in room/);
+
+  // Hana comes back (her browser resumes the room): the guest's screen shows her 6x6 puzzle.
+  await host.goto(site.origin + "/sudoku");
+  await guest.waitForSelector(".sdk-board[data-size='6']", { timeout: 15000 });
+  assert.equal(await round(guest), hostRound, "the same puzzle");
+  assert.equal(await guest.locator("#sudokuEmpty").count(), 0);
+  for (const p of [host, guest]) await p.context().close();
+});
+
+test("sudoku lobby: in an empty room you can set up a game of your own", { skip }, async () => {
+  const guest = await page({ viewport: { width: 1100, height: 800 } });
+  await guest.goto(`${site.origin}/sudoku?room=NOBD`);
+  await guest.fill("#sudokuName", "Ivo");
+  await guest.click("#sudokuJoin");
+  await guest.waitForSelector("#sudokuEmpty", { timeout: 15000 });
+  await guest.click('#sudokuSize [data-value="6"]');
+  await guest.click("#sudokuStartHere");
+  await guest.waitForSelector(".sdk-board[data-size='6']");
+  assert.equal(new URL(guest.url()).searchParams.get("room"), "NOBD");
+  await guest.context().close();
+});
+
+test("sudoku lobby: points of every finished puzzle add up in a room, the banner names the winner of that puzzle", { skip }, async () => {
+  const host = await open("Hana");
+  host.on("dialog", d => d.accept());
+  await create(host, { difficulty: "easy" });
+  await host.waitForSelector(".sdk-board");
+  const total = () => host.textContent('[data-player="Hana"] .sdk-points').then(Number);
+  await solve(host);
+  await host.waitForSelector("#sudokuBanner");
+  const first = await total();
+  assert.ok(first > 0);
+  assert.match(await host.textContent("#sudokuBanner"), new RegExp(`Winner: Hana \\(${first}\\)`));
+
+  // "New puzzle": the strip counts on from the total while the new puzzle is played (it used to stay on the old figure).
+  await host.click("#sudokuMenu");
+  await host.click("#sudokuNew");
+  await host.click("#sudokuStartNew");
+  await host.waitForFunction(() => !document.querySelector("#sudokuBanner"));
+  assert.equal(await total(), first, "nothing played yet in the new puzzle");
+  await host.evaluate(() => {
+    const game = document.querySelector("sudoku-game"), r = game.sudoku.round;
+    const cell = [...Array(r.cells).keys()].find(c => !r.isLocked(c));
+    game.sudoku.fill(cell, r.puzzle.solution[cell]);
+  });
+  await host.waitForFunction(expected => Number(document.querySelector('[data-player="Hana"] .sdk-points').textContent) === expected, first + 10);
+
+  // Solved: the banner shows the score of this puzzle, the strip the total of both.
+  await solve(host);
+  await host.waitForSelector("#sudokuBanner");
+  const second = await total();
+  assert.ok(second > first + 10, "the total grew with the second puzzle");
+  const puzzle2 = second - first;
+  assert.match(await host.textContent("#sudokuBanner"), new RegExp(`Winner: Hana \\(${puzzle2}\\)`));
+  await host.context().close();
+});
+
+test("sudoku lobby: New game in a room offers the whole set-up again and replaces the game for everyone", { skip }, async () => {
+  const host = await open("Hana");
+  host.on("dialog", d => d.accept());
+  await create(host, { size: 9, difficulty: "easy" });
+  await host.waitForSelector(".sdk-board[data-size='9']");
+  const code = new URL(host.url()).searchParams.get("room");
+  const guest = await page({ viewport: { width: 1100, height: 800 } });
+  guest.on("dialog", d => d.accept());
+  await guest.goto(`${site.origin}/sudoku?room=${code}`);
+  await guest.fill("#sudokuName", "Ivo");
+  await guest.click("#sudokuJoin");
+  await guest.waitForSelector(".sdk-board[data-size='9']", { timeout: 15000 });
+
+  // The form shows the current set-up and has everything the lobby has.
+  await host.click("#sudokuMenu");
+  await host.click("#sudokuNew");
+  await host.waitForSelector("#sudokuNewGame");
+  assert.equal(await host.locator("#sudokuNewGame .sdk-board").count(), 0);
+  assert.equal(await host.getAttribute('#sudokuNewSize [data-value="9"]', "aria-pressed"), "true", "starts from the current set-up");
+  await host.click('#sudokuNewSize [data-value="6"]');
+  await host.click('#sudokuNewStart [data-value="together"]');
+  await host.click('#sudokuNewSeries [data-value="5"]');
+  await host.click("#sudokuStartNew");
+
+  // Everybody is in the waiting room of a 6x6 series that starts together.
+  for (const p of [host, guest]) {
+    await p.waitForSelector("#sudokuWait", { timeout: 15000 });
+    assert.match(await p.textContent(".sdk-chips"), /6×6.*Series of 5/);
+  }
+  assert.equal(await guest.locator('[data-player="Hana"][data-ready="no"]').count(), 1);
+  await host.click("#sudokuReady");
+  await guest.click("#sudokuReady");
+  for (const p of [host, guest]) await p.waitForSelector(".sdk-board[data-size='6']", { timeout: 20000 });
+  assert.equal(await round(host), await round(guest), "the same puzzle");
+  assert.equal((await guest.textContent("#sudokuSeries")).trim(), "Puzzle 1/5");
+
+  // Cancel leaves the game as it is.
+  await guest.click("#sudokuMenu");
+  await guest.click("#sudokuNew");
+  await guest.click("#sudokuCancelNew");
+  await guest.waitForSelector(".sdk-board[data-size='6']");
+  for (const p of [host, guest]) await p.context().close();
 });
 
 finish();

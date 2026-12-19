@@ -8,7 +8,7 @@ const load = require("../../../tests/helpers/load-typescript.cjs");
 
 const series = load(path.join(__dirname, "..", "src", "sudoku.series.ts"));
 const logic = load(path.join(__dirname, "..", "src", "sudoku.logic.ts"));
-const { deriveSeed, firstSpec, nextSpec, restartSpec, roundFromSpec, leaderOf, allReady, leaderMove, recordResult, mergeResults, totals, COUNTDOWN_MS } = series;
+const { deriveSeed, firstSpec, nextSpec, newGameSpec, firstN, roundFromSpec, leaderOf, allReady, leaderMove, recordResult, mergeResults, totals, COUNTDOWN_MS } = series;
 
 const setup = { size: 6, start: "together", seriesTotal: 5, difficulty: "easy", mode: "free" };
 
@@ -39,11 +39,15 @@ test("a puzzle of a series is a grid of the chosen size and difficulty", () => {
   assert.equal(round.puzzle.givens.filter(Boolean).length, logic.GIVENS_BY_SIZE[6].easy);
 });
 
-test("restarting a single-puzzle game gives a fresh puzzle that supersedes the old one", () => {
+test("a new game in the room has its own set-up, supersedes the old game, and a series knows where it began", () => {
   const first = firstSpec({ ...setup, seriesTotal: 1, start: "free" }, 11);
-  const restarted = restartSpec(first, 777, { difficulty: "hard", mode: "check" });
-  assert.ok(logic.supersedes(restarted, first));
-  assert.deepEqual([restarted.n, restarted.seed, restarted.difficulty, restarted.mode, restarted.size, restarted.seriesTotal], [2, 777, "hard", "check", 6, 1]);
+  const next = newGameSpec(first, { size: 9, start: "together", seriesTotal: 5, difficulty: "hard", mode: "free" }, 777);
+  assert.ok(logic.supersedes(next, first));
+  assert.deepEqual([next.n, next.size, next.start, next.seriesTotal, next.seriesIndex, next.difficulty, next.mode, next.seriesSeed], [2, 9, "together", 5, 1, "hard", "free", 777]);
+  const third = nextSpec(nextSpec(next));
+  assert.equal(third.seriesIndex, 3);
+  assert.equal(firstN(third), 2, "the series began at n = 2, after the first game");
+  assert.equal(firstN(first), 1);
 });
 
 test("the oldest player leads and the leader starts or calls off the countdown", () => {

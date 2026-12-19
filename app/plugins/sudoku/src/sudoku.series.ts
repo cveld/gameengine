@@ -55,10 +55,13 @@ export function nextSpec(spec: RoundSpec): RoundSpec | undefined {
   return { ...spec, n: spec.n + 1, seed: deriveSeed(spec.seriesSeed, seriesIndex), seriesIndex };
 }
 
-/** A stand-alone puzzle that replaces the current one ("new puzzle" in a single-puzzle game). */
-export function restartSpec(spec: RoundSpec, seed: number, change: Pick<Setup, "difficulty" | "mode">): RoundSpec {
-  return { ...spec, ...change, n: spec.n + 1, seed, seriesIndex: 1, seriesTotal: 1, seriesSeed: seed };
+/** A new game that replaces the current one in the same room ("New game"): a fresh set-up, seed and counter value. */
+export function newGameSpec(spec: RoundSpec, setup: Setup, seed: number): RoundSpec {
+  return firstSpec(setup, seed, spec.n + 1);
 }
+
+/** The `n` of the first puzzle of the game `spec` belongs to. */
+export const firstN = (spec: RoundSpec): number => spec.n - (spec.seriesIndex - 1);
 
 export function roundFromSpec(spec: RoundSpec): Round {
   return new Round(spec.n, spec.seed, spec.difficulty, spec.mode, spec.size);

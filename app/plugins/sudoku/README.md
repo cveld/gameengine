@@ -31,8 +31,13 @@ set up with:
 
 The open games list is built from announcements: the leader of every running game
 broadcasts it (see Messages), so a game disappears when its last player leaves
-(or after 15 seconds of silence). A single-puzzle game keeps a "New puzzle for
-everyone" button in the menu; a series ends by itself.
+(or after 15 seconds of silence). The menu has a "New game…" button: it opens the
+same set-up form as the lobby (grid, start together or free, one puzzle or five,
+difficulty, rules), prefilled with the current set-up, and replaces the game for
+everybody in the room (`SudokuService.newGame`: a `sudoku.newgame` with `n + 1` and
+a new seed, then a `sudoku.phase` with a higher `epoch`; a game that starts together
+goes to the waiting room with everybody "not ready"). It asks first when the current
+puzzle is not solved. A series still ends by itself.
 
 ### Rules
 
@@ -138,7 +143,8 @@ make that work:
    *total* of all finished puzzles in the room plus the live score of the puzzle in
    play (an unfinished puzzle that is replaced counts for nothing). The small figures
    in the menu are the current puzzle. The banner of a single puzzle names the winner
-   of that puzzle with its points; the banner of a series the winner of the total.
+   of that puzzle with its points; the banner of a series the winner of the total of
+   that series (only its own puzzles, from `firstN(spec)` on).
 5. **One leader moves the phase.** A game that starts together is in phase `waiting`,
    `countdown` or `playing`, counted by an `epoch` that only grows. Ready flags
    travel in the announcements. The oldest online player (the leader, by
@@ -151,14 +157,14 @@ make that work:
 
 All have `gameid` = room code; handlers ignore other rooms and the client's own
 messages (`connectionid`). Payloads from other clients are validated
-(`sudoku.wire.ts`: `cleanPlayer`, `cleanNewGame`, `cleanSnapshot`, ranges, lengths) before use.
+(`sudoku.wire.ts`: `cleanPlayer`, `cleanSpec`, `cleanSnapshot`, ranges, lengths) before use.
 
 | Type | Payload | Purpose |
 |---|---|---|
 | `sudoku.announce` | player (with `ready`) + current round id + phase epoch | Join and 5 s heartbeat. A peer that sees a newer round or epoch asks for a sync, one that sees an older one sends it ours. |
 | `sudoku.query` | none | A newcomer asks everyone to announce and sync. |
 | `sudoku.sync` | round spec, entries, mistakes, players, phase, epoch, series results | Full state; merged into the local round. Entries are `[cell, by, ts, digit]`; the digit is missing in older messages and then means the solution. Missing setup fields mean a free-to-join single 9x9 puzzle. |
-| `sudoku.newgame` | a round spec | A new puzzle for the room (single-puzzle games). |
+| `sudoku.newgame` | a round spec | A new game for the room with its own set-up ("New game…"); receivers reset their ready flags. |
 | `sudoku.phase` | `{ phase, epoch }` | The leader starts or calls off the countdown, or starts the game. The higher `epoch` wins. |
 | `sudoku.fill` | `{ n, seed, clientId, cell, digit, ts }` | A player's attempt (digit 0 erases). Ignored when it is for another round. |
 | `sudoku.cursor` | `{ clientId, cell }` | The cell a player selected (outlined in their color). |

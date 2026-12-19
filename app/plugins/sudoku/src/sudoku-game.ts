@@ -108,6 +108,8 @@ export class SudokuGame extends PageElement {
   @state() private seriesTotal: SeriesLength = 1;
   @state() private hints: Hints = { wrong: false, notes: false, clean: true, ...readJson<Partial<Hints>>(HINTS_KEY, {}) };
   @state() private menuOpen = false;
+  /** The set-up form for a new game in this room. */
+  @state() private newGameOpen = false;
   @state() private inviteCopied = false;
   @state() private flash?: FillFeedback;
   private inviteTimer?: number;
@@ -129,6 +131,7 @@ export class SudokuGame extends PageElement {
       this.marks.clear();
       this.undo.clear();
       this.selection = [];
+      this.newGameOpen = false;
       const round = this.sudoku.round;
       if (round) {
         this.difficulty = round.difficulty;
@@ -527,11 +530,24 @@ export class SudokuGame extends PageElement {
     this.menu?.showModal();
   }
 
-  // Starting over replaces the grid for everyone: ask first unless it is solved.
-  private newPuzzle(round: Round) {
-    if (!round.isComplete() && !confirm("Start a new puzzle for everyone in the room?")) return;
+  // A new game replaces the current one for everyone in the room: the set-up form first, like in the lobby.
+  private openNewGame() {
+    const spec = this.sudoku.spec;
+    if (!spec) return;
+    this.size = spec.size;
+    this.start = spec.start;
+    this.seriesTotal = spec.seriesTotal;
+    this.difficulty = spec.difficulty;
+    this.ruleMode = spec.mode;
     this.menu?.close();
-    this.sudoku.restart(this.difficulty, this.ruleMode);
+    this.newGameOpen = true;
+  }
+
+  private startNewGame() {
+    const round = this.sudoku.round;
+    if (round && !round.isComplete() && !confirm("Replace the current game for everyone in the room?")) return;
+    this.newGameOpen = false;
+    this.sudoku.newGame(this.setup());
   }
 
   // --- Rendering ----------------------------------------------------------------
@@ -616,26 +632,26 @@ export class SudokuGame extends PageElement {
   }
 
   /** The game set-up form (grid, start, puzzles, difficulty, rules), shared by the lobby and an empty room. */
-  private setupForm() {
+  private setupForm(prefix = "sudoku") {
     return html`
-                ${this.choice("Grid", SIZES, this.size, sizeLabel, v => (this.size = v), "sudokuSize")}
-                ${this.choice("Start", START_MODES, this.start, v => START_LABEL[v], v => (this.start = v), "sudokuStart")}
+                ${this.choice("Grid", SIZES, this.size, sizeLabel, v => (this.size = v), `${prefix}Size`)}
+                ${this.choice("Start", START_MODES, this.start, v => START_LABEL[v], v => (this.start = v), `${prefix}Start`)}
                 <p class="form-text mt-0">${this.start === "together"
                   ? "Everybody who joins taps Ready; when all are ready a 5 second countdown starts the game for all of them. Nobody can join once it has started."
                   : "The first puzzle starts at once and others can join at any time."}</p>
-                ${this.choice("Puzzles", SERIES_LENGTHS, this.seriesTotal, seriesLabel, v => (this.seriesTotal = v), "sudokuSeries")}
+                ${this.choice("Puzzles", SERIES_LENGTHS, this.seriesTotal, seriesLabel, v => (this.seriesTotal = v), `${prefix}Series`)}
                 <p class="form-text mt-0">${this.seriesTotal === 1 ? "One puzzle; the best score wins." : "Five puzzles one after another (5 seconds in between); points add up and the best total wins."}</p>
                 <div class="row g-2 mb-2">
                   <div class="col-6">
-                    <label class="form-label small mb-0" for="sudokuDifficulty">Difficulty</label>
-                    <select class="form-select form-select-sm" id="sudokuDifficulty" .value=${this.difficulty}
+                    <label class="form-label small mb-0" for=${`${prefix}Difficulty`}>Difficulty</label>
+                    <select class="form-select form-select-sm" id=${`${prefix}Difficulty`} .value=${this.difficulty}
                             @change=${(e: Event) => (this.difficulty = (e.target as HTMLSelectElement).value as Difficulty)}>
                       ${DIFFICULTIES.map(d => html`<option value=${d} ?selected=${d === this.difficulty}>${titleCase(d)}</option>`)}
                     </select>
                   </div>
                   <div class="col-6">
-                    <label class="form-label small mb-0" for="sudokuRules">Rules</label>
-                    <select class="form-select form-select-sm" id="sudokuRules" .value=${this.ruleMode}
+                    <label class="form-label small mb-0" for=${`${prefix}Rules`}>Rules</label>
+                    <select class="form-select form-select-sm" id=${`${prefix}Rules`} .value=${this.ruleMode}
                             @change=${(e: Event) => (this.ruleMode = (e.target as HTMLSelectElement).value as RuleMode)}>
                       ${RULE_MODES.map(r => html`<option value=${r} ?selected=${r === this.ruleMode}>${RULE_LABEL[r]}</option>`)}
                     </select>
@@ -778,7 +794,6 @@ export class SudokuGame extends PageElement {
       .map(p => ({ p, s: scores.get(p.clientId), total: totals.get(p.clientId) ?? 0 }))
       .sort((a, b) => b.total - a.total);
     const series = spec.seriesTotal > 1;
-    const canRestart = !series && this.sudoku.phase === "playing";
     return html`
       <dialog class="sdk-menu" @close=${() => (this.menuOpen = false)} @click=${(e: MouseEvent) => e.target === e.currentTarget && this.menu?.close()}>
         <div class="sdk-menu-body">
@@ -822,28 +837,7 @@ export class SudokuGame extends PageElement {
             <label class="form-check-label" for="cleanNotes">Remove notes of a digit around it when it is placed</label>
           </div>
 
-          ${canRestart ? html`
-            <h3 class="h6">New puzzle for everyone</h3>
-            <div class="row g-2 mb-1">
-              <div class="col-6">
-                <label class="form-label small mb-0" for="sudokuDifficulty">Difficulty</label>
-                <select class="form-select form-select-sm" id="sudokuDifficulty" .value=${this.difficulty}
-                        @change=${(e: Event) => (this.difficulty = (e.target as HTMLSelectElement).value as Difficulty)}>
-                  ${DIFFICULTIES.map(d => html`<option value=${d} ?selected=${d === this.difficulty}>${titleCase(d)}</option>`)}
-                </select>
-              </div>
-              <div class="col-6">
-                <label class="form-label small mb-0" for="sudokuRules">Rules</label>
-                <select class="form-select form-select-sm" id="sudokuRules" .value=${this.ruleMode}
-                        @change=${(e: Event) => (this.ruleMode = (e.target as HTMLSelectElement).value as RuleMode)}>
-                  ${RULE_MODES.map(r => html`<option value=${r} ?selected=${r === this.ruleMode}>${RULE_LABEL[r]}</option>`)}
-                </select>
-              </div>
-            </div>
-            <p class="form-text mt-0">${this.ruleMode === "check"
-              ? "Instant check: a correct digit is yours (+10) and locked; a wrong digit is refused (−5)."
-              : "Free entry: any digit stays until changed; correct digits lock. +10 per correct digit, no penalty. Use the hints to find mistakes."}</p>
-            <button class="btn btn-outline-danger w-100 mb-3" id="sudokuNew" @click=${() => this.newPuzzle(round)}>New puzzle for all</button>` : nothing}
+          <button class="btn btn-outline-danger w-100 mb-3" id="sudokuNew" @click=${() => this.openNewGame()}>New game…</button>
 
           <div class="d-flex gap-2">
             <button class="btn btn-outline-secondary flex-grow-1" @click=${() => this.exitRoom()}>Leave room</button>
@@ -920,6 +914,21 @@ export class SudokuGame extends PageElement {
       ${this.menuDialog(round)}`;
   }
 
+  /** "New game" from the menu: the same set-up as in the lobby, for everyone in the room. */
+  private newGamePanel(round: Round) {
+    const unfinished = !round.isComplete();
+    return html`
+      <main class="sdk-empty" id="sudokuNewGame">
+        <div class="card"><div class="card-body">
+          <h2 class="h5">New game in room ${this.roomCode}</h2>
+          <p class="text-muted">${unfinished ? "This replaces the current game for everybody in the room. " : ""}Points of finished puzzles stay in the room's total.</p>
+          ${this.setupForm("sudokuNew")}
+          <button class="btn btn-primary w-100" id="sudokuStartNew" @click=${() => this.startNewGame()}>Start new game</button>
+          <button class="btn btn-link w-100 mt-1" id="sudokuCancelNew" @click=${() => (this.newGameOpen = false)}>Cancel</button>
+        </div></div>
+      </main>`;
+  }
+
   /** Nobody answered in this room: wait for the earlier players, or start a new game here. */
   private emptyRoom() {
     return html`
@@ -954,6 +963,7 @@ export class SudokuGame extends PageElement {
           ${round && !waiting ? this.strip(round) : nothing}
         </header>
         ${!round || !spec ? this.sudoku.empty ? this.emptyRoom() : html`<p class="text-muted p-3" id="sudokuLooking">Looking for players in room <strong>${this.roomCode}</strong>…</p>`
+          : this.newGameOpen ? this.newGamePanel(round)
           : waiting ? this.waitingRoom(round) : html`
           <main class="sdk-stage">
             ${status === "between" || status === "finished" ? this.banner() : nothing}

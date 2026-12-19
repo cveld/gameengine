@@ -4,7 +4,7 @@ import { signalr } from "@/engine/signalr";
 import { Round, supersedes, type Difficulty, type FillResult, type RuleMode } from "./sudoku.logic";
 import type { SavedSession } from "./sudoku.session";
 import {
-  COUNTDOWN_MS, firstSpec, leaderMove, leaderOf, mergeResults, nextSpec, recordResult, restartSpec, roundFromSpec, totals,
+  COUNTDOWN_MS, firstSpec, leaderMove, leaderOf, mergeResults, nextSpec, recordResult, newGameSpec, firstN, roundFromSpec, totals,
   type Member, type Phase, type Results, type RoundSpec, type Setup
 } from "./sudoku.series";
 import {
@@ -108,7 +108,8 @@ export class SudokuService {
     c.on<SyncPayload>(SudokuOps.sync, m => this.onSync(m.gameid, m.connectionid, m.payload));
     c.on<RoundSpec>(SudokuOps.newGame, m => {
       const spec = this.accepts(m.gameid, m.connectionid) ? cleanSpec(m.payload) : undefined;
-      if (spec) this.adopt(spec);
+      // A new game of the room: nobody is ready yet for it.
+      if (spec && this.adopt(spec)) this.resetReady();
     });
     c.on<PhasePayload>(SudokuOps.phase, m => {
       const phase = this.accepts(m.gameid, m.connectionid) ? cleanPhase(m.payload?.phase, m.payload?.epoch) : undefined;
@@ -170,7 +171,10 @@ export class SudokuService {
 
   /** Total points per player over the series so far (the current puzzle included). */
   standings(): Map<string, number> {
-    return totals(this.results, this.spec && this.round ? { index: this.round.n, scores: this.round.scores() } : undefined);
+    // A series counts its own puzzles; otherwise the room's total over every puzzle played in it.
+    const from = this.spec && this.spec.seriesTotal > 1 ? firstN(this.spec) : 0;
+    const results = Object.fromEntries(Object.entries(this.results).filter(([n]) => Number(n) >= from));
+    return totals(results, this.spec && this.round ? { index: this.round.n, scores: this.round.scores() } : undefined);
   }
 
   // --- Joining and creating ---------------------------------------------------
@@ -261,12 +265,29 @@ export class SudokuService {
     this.changed();
   }
 
-  /** A new puzzle for everybody; only in games of a single puzzle (a series ends by itself). */
-  restart(difficulty: Difficulty, mode: RuleMode): void {
-    if (!this.room || !this.spec || this.spec.seriesTotal !== 1) return;
-    const spec = restartSpec(this.spec, randomSeed(), { difficulty, mode });
-    this.adopt(spec);
+  /**
+   * A new game for everybody in the room, with its own set-up (grid, start, series, difficulty,
+   * rules): the room is set up again, like a game created in the lobby.
+   */
+  newGame(setup: Setup): void {
+    if (!this.room || !this.spec) return;
+    const spec = newGameSpec(this.spec, setup, randomSeed());
+    if (!this.adopt(spec)) return;
+    this.resetReady();
+    const phase: Phase = setup.start === "together" ? "waiting" : "playing";
+    this.epoch += 1;
+    this.phase = phase;
+    this.endsAt = undefined;
     this.send(SudokuOps.newGame, spec);
+    this.send<PhasePayload>(SudokuOps.phase, { phase, epoch: this.epoch });
+    this.announce();
+    this.changed();
+    this.announceLobby();
+  }
+
+  private resetReady() {
+    this.ready = false;
+    for (const player of this.players.values()) player.ready = false;
   }
 
   /**
@@ -436,8 +457,9 @@ export class SudokuService {
   }
 
   /** Switches to `spec` when it replaces the current puzzle (or there is none). */
-  private adopt(spec: RoundSpec) {
-    if (this.round && !supersedes(spec, this.round)) return;
+  /** Switches to `spec` when it is newer than what we have; false when it is not. */
+  private adopt(spec: RoundSpec): boolean {
+    if (this.round && !supersedes(spec, this.round)) return false;
     this.spec = spec;
     this.empty = false;
     this.round = roundFromSpec(spec);
@@ -445,6 +467,7 @@ export class SudokuService {
     this.endsAt = undefined;
     this.roundChanged.emit();
     this.changed();
+    return true;
   }
 
   /** The next puzzle of the series. */
@@ -501,7 +524,7 @@ export class SudokuService {
 
   private lobbyKey(): string {
     const g = this.lobbyGame();
-    return g ? [g.players, g.phase, g.seriesIndex, g.open, g.host].join() : "";
+    return g ? [g.players, g.phase, g.seriesIndex, g.open, g.host, g.size, g.seriesTotal, g.start, g.difficulty, g.mode].join() : "";
   }
 
   private announceLobby() {

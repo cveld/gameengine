@@ -63,6 +63,7 @@ test("sudoku: players share a puzzle, claim cells, lose points on mistakes and l
   a.once("dialog", d => d.accept());
   await a.click("#sudokuMenu");
   await a.click("#sudokuNew");
+  await a.click("#sudokuStartNew");
   for (const p of [a, b, c]) await p.waitForFunction(r => document.querySelector(".sdk-board").dataset.round !== r, before);
   assert.equal(await b.getAttribute(".sdk-board", "data-round"), await a.getAttribute(".sdk-board", "data-round"));
   assert.equal(await other.getAttribute(".sdk-board", "data-round"), otherBefore);
@@ -198,8 +199,9 @@ test("sudoku: hints and undo in a free-entry game, wrong digits stay on the boar
   const p = await setup({ width: 390, height: 700 }, "SDKF");
   p.on("dialog", d => d.accept());
   await p.click("#sudokuMenu");
-  await p.selectOption("#sudokuRules", "free");
   await p.click("#sudokuNew");
+  await p.selectOption("#sudokuNewRules", "free");
+  await p.click("#sudokuStartNew");
   await p.waitForSelector(".sdk-board[data-rules='free']");
 
   // A wrong digit is placed and stays; nothing flags it until the hint is switched on.
@@ -353,8 +355,9 @@ test("sudoku: a digit goes into every selected cell in free entry and one undo t
   const p = await setup({ width: 390, height: 700 }, "SDKD");
   p.on("dialog", d => d.accept());
   await p.click("#sudokuMenu");
-  await p.selectOption("#sudokuRules", "free");
   await p.click("#sudokuNew");
+  await p.selectOption("#sudokuNewRules", "free");
+  await p.click("#sudokuStartNew");
   await p.waitForSelector(".sdk-board[data-rules='free']");
   const pick2 = await p.evaluate(() => {
     const r = document.querySelector("sudoku-game").sudoku.round;
