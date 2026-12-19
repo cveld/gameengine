@@ -39,6 +39,12 @@ a new seed, then a `sudoku.phase` with a higher `epoch`; a game that starts toge
 goes to the waiting room with everybody "not ready"). It asks first when the current
 puzzle is not solved. A series still ends by itself.
 
+When a puzzle (or a series) is solved the controls give way to a small panel
+(`donePanel`): the room's scores (total and the points of this puzzle), the menu, a
+settings icon (the same form, to change the next round) and a **Start puzzle** button
+(**Start series** after a series) that plays another game with the same settings at
+once. In the menu, Leave room and Back to home are icon buttons.
+
 ### Rules
 
 Whoever starts a puzzle picks the **rules** (the mode travels with the puzzle):

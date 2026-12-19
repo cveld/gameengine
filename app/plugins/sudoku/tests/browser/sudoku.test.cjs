@@ -80,7 +80,7 @@ test("sudoku: players share a puzzle, claim cells, lose points on mistakes and l
   // Leaving the room shows the lobby and the others lose that player; browser back re-joins.
   await a.waitForSelector('[data-player="Cy"]');
   await c.click("#sudokuMenu");
-  await c.click("button:has-text('Leave room')");
+  await c.click("#sudokuLeave");
   await c.waitForSelector("#sudokuRoom");
   await a.waitForSelector('[data-player="Cy"]', { state: "detached" });
   await c.goBack();
@@ -280,7 +280,7 @@ test("sudoku: back from the home menu continues the same puzzle, notes included"
   assert.equal(await p.locator(`[data-cell="${colourCell}"] .sdk-colour`).count(), 1, "colors survive");
   // Leaving the room on purpose forgets it.
   await p.click("#sudokuMenu");
-  await p.click("button:has-text('Leave room')");
+  await p.click("#sudokuLeave");
   await p.waitForSelector("#sudokuRoom");
   await p.goto(site.origin + "/");
   await p.goto(site.origin + "/sudoku");

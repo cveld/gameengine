@@ -208,6 +208,48 @@
   grid-template: repeat(var(--pad-rows, 3), 1fr) / repeat(3, 1fr);
   gap: 6px;
 }
+/* After the game: scores, menu, settings and Start in the space of the controls. */
+.sdk-done {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  justify-content: flex-end;
+  height: calc(4 * var(--btn-h) + 24px);
+  padding-bottom: 6px;
+  box-sizing: border-box;
+}
+.sdk-done-scores {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.sdk-done-scores li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid #ced4da;
+  border-radius: 8px;
+  background: #fff;
+  font-size: calc(var(--btn-h) * 0.38);
+}
+.sdk-done-scores li + li { margin-top: 4px; }
+.sdk-done-scores li.offline { opacity: 0.5; }
+.sdk-done-scores .sdk-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sdk-done-actions { display: flex; flex: none; gap: 6px; height: var(--btn-h); }
+.sdk-done-actions .sdk-btn { flex: 0 0 calc(var(--btn-h) * 1.25); }
+.sdk-done-actions .sdk-start {
+  flex: 1 1 auto;
+  border-color: #198754;
+  background: #198754;
+  color: #fff;
+  font-size: calc(var(--btn-h) * 0.42);
+  font-weight: 600;
+}
 .sdk-undo { grid-area: 1 / 1; }
 .sdk-redo { grid-area: 2 / 1; }
 .sdk-hints { grid-area: 3 / 1; }
@@ -336,7 +378,7 @@
   }
   .sdk-head { grid-column: 1 / -1; }
   .sdk-stage { grid-area: 2 / 1; }
-  .sdk-controls {
+  .sdk-controls, .sdk-done {
     --btn-h: clamp(40px, 9dvh, 72px);
     grid-area: 2 / 2;
     align-self: center;

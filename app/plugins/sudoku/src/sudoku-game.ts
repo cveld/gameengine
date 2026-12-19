@@ -543,6 +543,16 @@ export class SudokuGame extends PageElement {
     this.newGameOpen = true;
   }
 
+  /** The set-up of the game in play: "Start puzzle" after a solved puzzle plays another with the same settings. */
+  private specSetup(): Setup {
+    const spec = this.sudoku.spec!;
+    return { size: spec.size, start: spec.start, seriesTotal: spec.seriesTotal, difficulty: spec.difficulty, mode: spec.mode };
+  }
+
+  private startAgain() {
+    this.sudoku.newGame(this.specSetup());
+  }
+
   private startNewGame() {
     const round = this.sudoku.round;
     if (round && !round.isComplete() && !confirm("Replace the current game for everyone in the room?")) return;
@@ -840,8 +850,8 @@ export class SudokuGame extends PageElement {
           <button class="btn btn-outline-danger w-100 mb-3" id="sudokuNew" @click=${() => this.openNewGame()}>New game…</button>
 
           <div class="d-flex gap-2">
-            <button class="btn btn-outline-secondary flex-grow-1" @click=${() => this.exitRoom()}>Leave room</button>
-            <a href="/" class="btn btn-outline-secondary flex-grow-1">Back to home</a>
+            <button class="btn btn-outline-secondary flex-grow-1" id="sudokuLeave" aria-label="Leave room" title="Leave room" @click=${() => this.exitRoom()}><i class="bi bi-box-arrow-left"></i></button>
+            <a href="/" class="btn btn-outline-secondary flex-grow-1" aria-label="Back to home" title="Back to home"><i class="bi bi-house"></i></a>
           </div>
           <p class="form-text mb-0">Keys: 1–${round.size} (Shift: corner note, Alt: centre note), arrows, Space: next mode, Delete, Ctrl+Z / Ctrl+Shift+Z.</p>
         </div>
@@ -871,11 +881,9 @@ export class SudokuGame extends PageElement {
       return html`<div class="sdk-solved" role="status" id="sudokuBanner">Puzzle ${spec.seriesIndex} of ${spec.seriesTotal} solved! Next puzzle in <strong>${this.secondsLeft}</strong>…</div>`;
     }
     if (series) {
-      return html`<div class="sdk-solved" role="status" id="sudokuBanner">Series finished! ${names ? html`Winner: <strong>${names}</strong> (${points} in total)` : nothing}
-        <button class="btn btn-sm btn-light ms-2" @click=${() => this.openMenu()}>Scores</button></div>`;
+      return html`<div class="sdk-solved" role="status" id="sudokuBanner">Series finished! ${names ? html`Winner: <strong>${names}</strong> (${points} in total)` : nothing}</div>`;
     }
-    return html`<div class="sdk-solved" role="status" id="sudokuBanner">Puzzle solved! ${names ? html`Winner: <strong>${names}</strong> (${points})` : nothing}
-      <button class="btn btn-sm btn-light ms-2" @click=${() => this.openMenu()}>New puzzle</button></div>`;
+    return html`<div class="sdk-solved" role="status" id="sudokuBanner">Puzzle solved! ${names ? html`Winner: <strong>${names}</strong> (${points})` : nothing}</div>`;
   }
 
   /** Before the first puzzle of a game that starts together: who is here, who is ready, and the countdown. */
@@ -914,6 +922,34 @@ export class SudokuGame extends PageElement {
       ${this.menuDialog(round)}`;
   }
 
+  /** In place of the controls once the game is over: the room's scores, the settings for the next round, and Start. */
+  private donePanel(round: Round) {
+    const spec = this.sudoku.spec!;
+    const totals = this.sudoku.standings();
+    const mine = new Map(round.scores().map(s => [s.clientId, s.points]));
+    const rows = [...this.sudoku.players.values()]
+      .filter(p => this.sudoku.isOnline(p.clientId) || totals.has(p.clientId))
+      .map(p => ({ p, total: totals.get(p.clientId) ?? 0, last: mine.get(p.clientId) ?? 0 }))
+      .sort((a, b) => b.total - a.total || a.p.joinedAt - b.p.joinedAt);
+    return html`
+      <section class="sdk-done" id="sudokuDone" aria-label="Scores">
+        <ul class="sdk-done-scores">
+          ${rows.map(({ p, total, last }) => html`
+            <li data-done-player=${p.name} class=${this.sudoku.isOnline(p.clientId) ? "" : "offline"}>
+              <span class="sdk-dot" style="background: ${this.color(p.clientId)}"></span>
+              <span class="sdk-name">${p.name}${p.clientId === this.sudoku.clientId ? " (you)" : ""}</span>
+              <small class="text-muted">+${last}</small>
+              <b class="sdk-total">${total}</b>
+            </li>`)}
+        </ul>
+        <div class="sdk-done-actions">
+          <button type="button" class="sdk-btn" id="sudokuMenu" aria-label="Menu" title="Menu" @click=${() => this.openMenu()}><i class="bi bi-list"></i></button>
+          <button type="button" class="sdk-btn" id="sudokuSettings" aria-label="Settings for the next round" title="Settings for the next round" @click=${() => this.openNewGame()}><i class="bi bi-gear"></i></button>
+          <button type="button" class="sdk-btn sdk-start" id="sudokuStartPuzzle" @click=${() => this.startAgain()}>${spec.seriesTotal > 1 ? "Start series" : "Start puzzle"}</button>
+        </div>
+      </section>`;
+  }
+
   /** "New game" from the menu: the same set-up as in the lobby, for everyone in the room. */
   private newGamePanel(round: Round) {
     const unfinished = !round.isComplete();
@@ -923,7 +959,7 @@ export class SudokuGame extends PageElement {
           <h2 class="h5">New game in room ${this.roomCode}</h2>
           <p class="text-muted">${unfinished ? "This replaces the current game for everybody in the room. " : ""}Points of finished puzzles stay in the room's total.</p>
           ${this.setupForm("sudokuNew")}
-          <button class="btn btn-primary w-100" id="sudokuStartNew" @click=${() => this.startNewGame()}>Start new game</button>
+          <button class="btn btn-primary w-100" id="sudokuStartNew" @click=${() => this.startNewGame()}>${this.sudoku.status === "finished" ? "Start" : "Start new game"}</button>
           <button class="btn btn-link w-100 mt-1" id="sudokuCancelNew" @click=${() => (this.newGameOpen = false)}>Cancel</button>
         </div></div>
       </main>`;
@@ -973,7 +1009,7 @@ export class SudokuGame extends PageElement {
               ${Array.from({ length: round.cells }, (_, cell) => this.cellView(round, cell))}
             </div>
           </main>
-          ${this.controls(round)}
+          ${status === "finished" ? this.donePanel(round) : this.controls(round)}
           ${this.menuDialog(round)}`}
       </div>`;
   }

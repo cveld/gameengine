@@ -61,9 +61,9 @@ test("sudoku lobby: games appear with their setup and joining opens them", { ski
 
   // A game disappears from the lobby when its last player leaves.
   await other.click("#sudokuMenu");
-  await other.click("button:has-text('Leave room')");
+  await other.click("#sudokuLeave");
   await guest.click("#sudokuMenu");
-  await guest.click("button:has-text('Leave room')");
+  await guest.click("#sudokuLeave");
   await guest.waitForSelector("#sudokuGames");
   await guest.waitForFunction(() => document.querySelectorAll("#sudokuGames .sdk-game").length === 1);
   for (const p of [host, guest, other]) await p.context().close();
@@ -245,10 +245,14 @@ test("sudoku lobby: points of every finished puzzle add up in a room, the banner
   assert.match(await host.textContent("#sudokuBanner"), new RegExp(`Winner: Hana \\(${first}\\)`));
 
   // "New puzzle": the strip counts on from the total while the new puzzle is played (it used to stay on the old figure).
-  await host.click("#sudokuMenu");
-  await host.click("#sudokuNew");
-  await host.click("#sudokuStartNew");
+  // A solved puzzle shows the room's scores in place of the controls, with settings and Start.
+  await host.waitForSelector("#sudokuDone");
+  assert.equal(await host.locator(".sdk-controls").count(), 0);
+  assert.equal(Number(await host.textContent('[data-done-player="Hana"] .sdk-total')), first);
+  assert.equal(await host.locator("#sudokuDone select, #sudokuDone #sudokuNewSize").count(), 0, "no form here, just Start");
+  await host.click("#sudokuStartPuzzle");
   await host.waitForFunction(() => !document.querySelector("#sudokuBanner"));
+  assert.equal(await host.locator("#sudokuDone").count(), 0);
   assert.equal(await total(), first, "nothing played yet in the new puzzle");
   await host.evaluate(() => {
     const game = document.querySelector("sudoku-game"), r = game.sudoku.round;
@@ -309,6 +313,22 @@ test("sudoku lobby: New game in a room offers the whole set-up again and replace
   await guest.click("#sudokuCancelNew");
   await guest.waitForSelector(".sdk-board[data-size='6']");
   for (const p of [host, guest]) await p.context().close();
+});
+
+test("sudoku lobby: the settings icon of a solved puzzle changes the next round, Start puzzle plays it", { skip }, async () => {
+  const host = await open("Hana");
+  await create(host, { size: 9, difficulty: "easy" });
+  await host.waitForSelector(".sdk-board[data-size='9']");
+  await solve(host);
+  await host.waitForSelector("#sudokuDone");
+  await host.click("#sudokuSettings");
+  await host.waitForSelector("#sudokuNewGame");
+  assert.equal(await host.getAttribute('#sudokuNewSize [data-value="9"]', "aria-pressed"), "true", "the current settings");
+  await host.click('#sudokuNewSize [data-value="6"]');
+  await host.click("#sudokuStartNew");
+  await host.waitForSelector(".sdk-board[data-size='6']");
+  assert.equal(await host.locator("#sudokuDone").count(), 0);
+  await host.context().close();
 });
 
 finish();
