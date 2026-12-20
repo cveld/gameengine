@@ -8,7 +8,7 @@ const load = require("../../../tests/helpers/load-typescript.cjs");
 
 const series = load(path.join(__dirname, "..", "src", "sudoku.series.ts"));
 const logic = load(path.join(__dirname, "..", "src", "sudoku.logic.ts"));
-const { deriveSeed, firstSpec, nextSpec, newGameSpec, firstN, roundFromSpec, leaderOf, allReady, leaderMove, recordResult, mergeResults, totals, COUNTDOWN_MS } = series;
+const { deriveSeed, firstSpec, nextSpec, newGameSpec, firstN, roundFromSpec, leaderOf, allReady, leaderMove, recordResult, mergeResults, totals, totalsFrom, COUNTDOWN_MS } = series;
 
 const setup = { size: 6, start: "together", seriesTotal: 5, difficulty: "easy", mode: "free" };
 
@@ -85,6 +85,11 @@ test("series results add up per player, and merging is order independent", () =>
   const live = [score("ann", 30), score("cy", 10)];
   assert.deepEqual([...totals(ab, { index: 3, scores: live })].sort(), [["ann", 150], ["bob", 150], ["cy", 10]]);
   assert.deepEqual([...totals(ab, { index: 2, scores: live })].sort(), [["ann", 120], ["bob", 150]], "puzzle 2 is already recorded");
+  // After a reset only the puzzles from `from` on count, the live one only if it is not an earlier one.
+  assert.deepEqual([...totalsFrom(ab, 2)].sort(), [["ann", 20], ["bob", 90]]);
+  assert.deepEqual([...totalsFrom(ab, 3, { index: 3, scores: live })].sort(), [["ann", 30], ["cy", 10]]);
+  assert.deepEqual([...totalsFrom(ab, 3, { index: 2, scores: live })], [], "a live score of an earlier puzzle does not count");
+  assert.deepEqual([...totalsFrom(ab, 0)].sort(), [...totals(ab)].sort());
   recordResult(ab, 1, [score("ann", 90)]);
   assert.equal(ab[1].ann, 100, "a lower later value does not lower a result");
 });

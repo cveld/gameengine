@@ -4,11 +4,11 @@ import { signalr } from "@/engine/signalr";
 import { Round, supersedes, type Difficulty, type FillResult, type RuleMode } from "./sudoku.logic";
 import type { SavedSession } from "./sudoku.session";
 import {
-  COUNTDOWN_MS, firstSpec, leaderMove, leaderOf, mergeResults, nextSpec, recordResult, newGameSpec, firstN, roundFromSpec, totals,
+  COUNTDOWN_MS, firstSpec, leaderMove, leaderOf, mergeResults, nextSpec, recordResult, newGameSpec, firstN, roundFromSpec, totalsFrom,
   type Member, type Phase, type Results, type RoundSpec, type Setup
 } from "./sudoku.series";
 import {
-  cleanLobbyGame, cleanPhase, cleanPlayer, cleanResults, cleanRoundId, cleanSnapshot, cleanSpec, isId, isInt, MAX_NAME_LENGTH, resultsToWire,
+  cleanLobbyGame, cleanPhase, cleanPlayer, cleanResults, cleanRoundId, cleanScoresFrom, cleanSnapshot, cleanSpec, isId, isInt, MAX_NAME_LENGTH, resultsToWire,
   type AnnouncePayload, type FillFeedback, type FillPayload, type LobbyGame, type PhasePayload, type SudokuPlayer, type SyncPayload
 } from "./sudoku.wire";
 
@@ -22,6 +22,7 @@ export const SudokuOps = {
   leave: "sudoku.leave",
   sync: "sudoku.sync", // full state: puzzle, entries, mistakes, players, phase, series results
   newGame: "sudoku.newgame", // someone started a new puzzle (single-puzzle games)
+  resetScores: "sudoku.resetscores", // scores count from a puzzle number on
   phase: "sudoku.phase", // the leader starts or calls off the countdown, or starts the game
   fill: "sudoku.fill", // a player tries a digit in a cell
   cursor: "sudoku.cursor" // a player selected a cell
@@ -68,6 +69,11 @@ export class SudokuService {
   epoch = 0;
   ready = false;
   results: Results = {};
+  /**
+   * The puzzle number from which points count: "Reset scores" and a new game that starts from zero raise
+   * it. Everybody keeps the highest value they hear of, so players that were away catch up.
+   */
+  scoresFrom = 0;
   /** When the countdown (or the pause between two puzzles) ends. */
   endsAt?: number;
   readonly players = new Map<string, SudokuPlayer>();
@@ -106,10 +112,14 @@ export class SudokuService {
       if (this.accepts(m.gameid, m.connectionid) && isId(m.payload?.clientId)) this.markOffline(m.payload!.clientId);
     });
     c.on<SyncPayload>(SudokuOps.sync, m => this.onSync(m.gameid, m.connectionid, m.payload));
-    c.on<RoundSpec>(SudokuOps.newGame, m => {
+    c.on<RoundSpec & { scoresFrom?: number }>(SudokuOps.newGame, m => {
       const spec = this.accepts(m.gameid, m.connectionid) ? cleanSpec(m.payload) : undefined;
+      if (spec) this.raiseScoresFrom(cleanScoresFrom(m.payload?.scoresFrom));
       // A new game of the room: nobody is ready yet for it.
       if (spec && this.adopt(spec)) this.resetReady();
+    });
+    c.on<{ from: number }>(SudokuOps.resetScores, m => {
+      if (this.accepts(m.gameid, m.connectionid) && this.raiseScoresFrom(cleanScoresFrom(m.payload?.from))) this.changed();
     });
     c.on<PhasePayload>(SudokuOps.phase, m => {
       const phase = this.accepts(m.gameid, m.connectionid) ? cleanPhase(m.payload?.phase, m.payload?.epoch) : undefined;
@@ -171,10 +181,28 @@ export class SudokuService {
 
   /** Total points per player over the series so far (the current puzzle included). */
   standings(): Map<string, number> {
-    // A series counts its own puzzles; otherwise the room's total over every puzzle played in it.
-    const from = this.spec && this.spec.seriesTotal > 1 ? firstN(this.spec) : 0;
-    const results = Object.fromEntries(Object.entries(this.results).filter(([n]) => Number(n) >= from));
-    return totals(results, this.spec && this.round ? { index: this.round.n, scores: this.round.scores() } : undefined);
+    // A series counts its own puzzles; otherwise the room's total over every puzzle since the last reset.
+    const from = Math.max(this.scoresFrom, this.spec && this.spec.seriesTotal > 1 ? firstN(this.spec) : 0);
+    return totalsFrom(this.results, from, this.spec && this.round ? { index: this.round.n, scores: this.round.scores() } : undefined);
+  }
+
+  /**
+   * Sets the scores of the room to zero for everybody. Puzzles that were finished no longer count; a
+   * puzzle that is still being played keeps the points made so far.
+   */
+  resetScores(): void {
+    const round = this.round;
+    if (!this.room || !round) return;
+    const from = round.isComplete() ? round.n + 1 : round.n;
+    if (!this.raiseScoresFrom(from)) return;
+    this.send(SudokuOps.resetScores, { from });
+    this.changed();
+  }
+
+  private raiseScoresFrom(from: number): boolean {
+    if (from <= this.scoresFrom) return false;
+    this.scoresFrom = from;
+    return true;
   }
 
   // --- Joining and creating ---------------------------------------------------
@@ -193,6 +221,7 @@ export class SudokuService {
     this.epoch = 0;
     this.ready = restore?.ready ?? false;
     this.results = {};
+    this.scoresFrom = restore?.scoresFrom ?? 0;
     this.endsAt = undefined;
     this.recorded = undefined;
     this.players.clear();
@@ -267,18 +296,20 @@ export class SudokuService {
 
   /**
    * A new game for everybody in the room, with its own set-up (grid, start, series, difficulty,
-   * rules): the room is set up again, like a game created in the lobby.
+   * rules): the room is set up again, like a game created in the lobby. With `zeroScores` the points
+   * of the puzzles played so far no longer count.
    */
-  newGame(setup: Setup): void {
+  newGame(setup: Setup, zeroScores = false): void {
     if (!this.room || !this.spec) return;
     const spec = newGameSpec(this.spec, setup, randomSeed());
     if (!this.adopt(spec)) return;
+    if (zeroScores) this.raiseScoresFrom(spec.n);
     this.resetReady();
     const phase: Phase = setup.start === "together" ? "waiting" : "playing";
     this.epoch += 1;
     this.phase = phase;
     this.endsAt = undefined;
-    this.send(SudokuOps.newGame, spec);
+    this.send(SudokuOps.newGame, { ...spec, scoresFrom: this.scoresFrom });
     this.send<PhasePayload>(SudokuOps.phase, { phase, epoch: this.epoch });
     this.announce();
     this.changed();
@@ -314,7 +345,7 @@ export class SudokuService {
     return {
       room: this.room, name: this.name, clientId: this.clientId, joinedAt: this.joinedAt,
       round: this.spec, snapshot: round.snapshot(), players: [...this.players.values()],
-      phase: this.phase, epoch: this.epoch, ready: this.ready, results: resultsToWire(this.results)
+      phase: this.phase, epoch: this.epoch, ready: this.ready, results: resultsToWire(this.results), scoresFrom: this.scoresFrom
     };
   }
 
@@ -375,7 +406,7 @@ export class SudokuService {
     if (!round || !spec) return;
     this.send<SyncPayload>(SudokuOps.sync, {
       ...spec, snapshot: round.snapshot(), players: [...this.players.values()],
-      phase: this.phase, epoch: this.epoch, results: resultsToWire(this.results)
+      phase: this.phase, epoch: this.epoch, results: resultsToWire(this.results), scoresFrom: this.scoresFrom
     });
   }
 
@@ -437,6 +468,7 @@ export class SudokuService {
     const snapshot = cleanSnapshot(payload.snapshot);
     if (snapshot && this.round && this.round.n === spec.n && this.round.seed === spec.seed) this.round.merge(snapshot);
     mergeResults(this.results, cleanResults(payload.results));
+    this.raiseScoresFrom(cleanScoresFrom(payload.scoresFrom));
     const phase = cleanPhase(payload.phase, payload.epoch);
     if (phase) this.applyPhase(phase.phase, phase.epoch);
     this.changed();

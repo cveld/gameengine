@@ -45,6 +45,16 @@ settings icon (the same form, to change the next round) and a **Start puzzle** b
 (**Start series** after a series) that plays another game with the same settings at
 once. In the menu, Leave room and Back to home are icon buttons.
 
+**Resetting the scores.** The room's total adds up every puzzle played in it. Two ways to
+start over, for everybody: **Reset scores** (in the menu and on the solved panel; asks
+first) and the box **Start the scores from zero** in the New game form. Both raise
+`scoresFrom`, the lowest puzzle number `n` whose points still count (`totalsFrom`).
+After a reset on a solved puzzle that puzzle no longer counts; during a puzzle it keeps
+the points made so far and only the finished ones drop out. `scoresFrom` only goes up:
+every client keeps the highest value it hears of (`sudoku.resetscores`, the `sudoku.newgame`
+and `sudoku.sync` payloads, the saved session), so players that were away catch up. A
+series counts from its own first puzzle anyway.
+
 ### Rules
 
 Whoever starts a puzzle picks the **rules** (the mode travels with the puzzle):
@@ -171,6 +181,7 @@ messages (`connectionid`). Payloads from other clients are validated
 | `sudoku.query` | none | A newcomer asks everyone to announce and sync. |
 | `sudoku.sync` | round spec, entries, mistakes, players, phase, epoch, series results | Full state; merged into the local round. Entries are `[cell, by, ts, digit]`; the digit is missing in older messages and then means the solution. Missing setup fields mean a free-to-join single 9x9 puzzle. |
 | `sudoku.newgame` | a round spec | A new game for the room with its own set-up ("New game…"); receivers reset their ready flags. |
+| `sudoku.resetscores` | `{ from }` | "Reset scores": points count from puzzle number `from` on. The highest value wins. |
 | `sudoku.phase` | `{ phase, epoch }` | The leader starts or calls off the countdown, or starts the game. The higher `epoch` wins. |
 | `sudoku.fill` | `{ n, seed, clientId, cell, digit, ts }` | A player's attempt (digit 0 erases). Ignored when it is for another round. |
 | `sudoku.cursor` | `{ clientId, cell }` | The cell a player selected (outlined in their color). |

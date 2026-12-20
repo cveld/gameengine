@@ -240,6 +240,17 @@
 .sdk-done-scores li + li { margin-top: 4px; }
 .sdk-done-scores li.offline { opacity: 0.5; }
 .sdk-done-scores .sdk-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sdk-reset {
+  align-self: flex-end;
+  flex: none;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: #6c757d;
+  font-size: calc(var(--btn-h) * 0.3);
+  line-height: 1.2;
+}
+.sdk-reset:hover { color: #212529; text-decoration: underline; }
 .sdk-done-actions { display: flex; flex: none; gap: 6px; height: var(--btn-h); }
 .sdk-done-actions .sdk-btn { flex: 0 0 calc(var(--btn-h) * 1.25); }
 .sdk-done-actions .sdk-start {

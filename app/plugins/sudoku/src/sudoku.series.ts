@@ -125,3 +125,12 @@ export function totals(results: Results, current?: { index: number; scores: read
   if (current && !(current.index in results)) for (const s of current.scores) add(s.clientId, s.points);
   return sum;
 }
+
+/**
+ * Like `totals`, but only from puzzle `from` on (the room's scores were reset before it): earlier puzzles,
+ * and a live score of an earlier puzzle, do not count.
+ */
+export function totalsFrom(results: Results, from: number, current?: { index: number; scores: readonly Score[] }): Map<string, number> {
+  const kept = Object.fromEntries(Object.entries(results).filter(([n]) => Number(n) >= from));
+  return totals(kept, current && current.index >= from ? current : undefined);
+}

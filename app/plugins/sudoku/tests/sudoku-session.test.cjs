@@ -25,7 +25,7 @@ const good = () => {
   return {
     room: "ABCD", name: "Carl", clientId: "me", joinedAt: NOW - 1000,
     round: { n: 3, seed: 99, difficulty: "hard", mode: "free", size: 6, start: "together", seriesTotal: 5, seriesIndex: 2, seriesSeed: 1234 },
-    snapshot: round.snapshot(), phase: "playing", epoch: 3, ready: false, results: [[1, [["me", 120], ["you", 80]]]],
+    snapshot: round.snapshot(), phase: "playing", epoch: 3, ready: false, results: [[1, [["me", 120], ["you", 80]]]], scoresFrom: 2,
     players: [{ clientId: "me", name: "Carl", joinedAt: NOW - 1000, ready: false }, { clientId: "you", name: "Dee", joinedAt: NOW - 900, ready: true }],
     marks: { round: "3:99", cells: [[4, [1, 3], [2], [0, 5]]] }, savedAt: NOW - 10
   };
@@ -98,6 +98,13 @@ test("series results and lobby announcements are validated", () => {
     assert.equal(wire.cleanLobbyGame({ ...game, ...bad }), undefined, JSON.stringify(bad));
   }
   assert.equal(wire.cleanLobbyGame({ ...game, open: "yes" }).open, false);
+});
+
+test("the puzzle number scores count from is validated", () => {
+  assert.equal(wire.cleanScoresFrom(7), 7);
+  for (const bad of [undefined, null, -1, 0.5, "3", 1e9, NaN]) assert.equal(wire.cleanScoresFrom(bad), 0, String(bad));
+  assert.equal(save({ ...good(), scoresFrom: "x" }).scoresFrom, 0);
+  assert.equal(save({ ...good(), scoresFrom: 5 }).scoresFrom, 5);
 });
 
 test("results of many puzzles (New puzzle) are kept per round, newest first, and validated", () => {

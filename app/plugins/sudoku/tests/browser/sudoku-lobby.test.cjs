@@ -331,4 +331,46 @@ test("sudoku lobby: the settings icon of a solved puzzle changes the next round,
   await host.context().close();
 });
 
+test("sudoku lobby: Reset scores and a new game from zero start the room's points over", { skip }, async () => {
+  const host = await open("Hana");
+  await create(host, { size: 9, difficulty: "easy" });
+  await host.waitForSelector(".sdk-board[data-size='9']");
+  const total = () => host.evaluate(() => Math.max(0, ...document.querySelector("sudoku-game").sudoku.standings().values()));
+  host.on("dialog", d => d.accept());
+  await solve(host);
+  await host.waitForSelector("#sudokuDone");
+  const first = await total();
+  assert.ok(first > 0);
+  // Start another puzzle with the same settings: the room's total keeps growing.
+  await host.click("#sudokuStartPuzzle");
+  await host.waitForSelector("#sudokuDone", { state: "detached" });
+  await solve(host);
+  await host.waitForSelector("#sudokuDone");
+  assert.equal(await total(), 2 * first, "two puzzles add up");
+  // Reset: everything counts from zero, from the solved screen.
+  await host.click("#sudokuDoneReset");
+  assert.equal(await total(), 0);
+  await host.waitForFunction(() => document.querySelector("#sudokuDone .sdk-total")?.textContent.trim() === "0");
+  // A new game from the settings, with and without the box: without it the points stay.
+  await host.click("#sudokuStartPuzzle");
+  await host.waitForSelector("#sudokuDone", { state: "detached" });
+  await solve(host);
+  await host.waitForSelector("#sudokuDone");
+  assert.equal(await total(), first, "only the puzzle after the reset");
+  await host.click("#sudokuSettings");
+  await host.click("#sudokuNewZero");
+  await host.click("#sudokuStartNew");
+  await host.waitForSelector("#sudokuDone", { state: "detached" });
+  assert.equal(await total(), 0, "a new game from zero");
+  // Reset from the menu while playing: finished puzzles stop counting, the puzzle in play keeps its points.
+  await solve(host);
+  await host.waitForSelector("#sudokuDone");
+  await host.click("#sudokuStartPuzzle");
+  await host.waitForSelector("#sudokuDone", { state: "detached" });
+  await host.click("#sudokuMenu");
+  await host.click("#sudokuResetScores");
+  assert.equal(await total(), 0);
+  await host.context().close();
+});
+
 finish();

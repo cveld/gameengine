@@ -4,7 +4,7 @@
 import { readJson, writeJson } from "@/engine/storage";
 import type { Snapshot } from "./sudoku.logic";
 import { isPhase, type Phase, type RoundSpec } from "./sudoku.series";
-import { cleanPlayer, cleanResults, cleanSnapshot, cleanSpec, isId, isInt, MAX_NAME_LENGTH, resultsToWire, type SudokuPlayer, type SyncPayload } from "./sudoku.wire";
+import { cleanPlayer, cleanResults, cleanScoresFrom, cleanSnapshot, cleanSpec, isId, isInt, MAX_NAME_LENGTH, resultsToWire, type SudokuPlayer, type SyncPayload } from "./sudoku.wire";
 
 /** Private marks per cell: [cell, corner digits, centre digits, colour indexes]. */
 export type MarkRecord = [cell: number, corner: number[], centre: number[], colours: number[]];
@@ -29,6 +29,8 @@ export interface SavedSession {
   ready: boolean;
   /** Points of the finished puzzles of a series, in wire form. */
   results: SyncPayload["results"];
+  /** Scores count from this puzzle number on. */
+  scoresFrom: number;
   marks?: SavedMarks;
   savedAt: number;
 }
@@ -67,7 +69,7 @@ export function loadSession(now = Date.now()): SavedSession | undefined {
   return {
     room: s.room, name: s.name.trim().substring(0, MAX_NAME_LENGTH), clientId: s.clientId, joinedAt: s.joinedAt,
     round, snapshot, players, phase: isPhase(s.phase) ? s.phase : "playing", epoch, ready: s.ready === true,
-    results: resultsToWire(cleanResults(s.results)), marks: cleanMarks(s.marks), savedAt: s.savedAt
+    results: resultsToWire(cleanResults(s.results)), scoresFrom: cleanScoresFrom(s.scoresFrom), marks: cleanMarks(s.marks), savedAt: s.savedAt
   };
 }
 

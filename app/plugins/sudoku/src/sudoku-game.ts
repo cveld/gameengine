@@ -110,6 +110,8 @@ export class SudokuGame extends PageElement {
   @state() private menuOpen = false;
   /** The set-up form for a new game in this room. */
   @state() private newGameOpen = false;
+  /** The new-game form: the points of the puzzles so far stop counting. */
+  @state() private zeroScores = false;
   @state() private inviteCopied = false;
   @state() private flash?: FillFeedback;
   private inviteTimer?: number;
@@ -540,7 +542,13 @@ export class SudokuGame extends PageElement {
     this.difficulty = spec.difficulty;
     this.ruleMode = spec.mode;
     this.menu?.close();
+    this.zeroScores = false;
     this.newGameOpen = true;
+  }
+
+  private resetScores() {
+    if (!confirm("Set the scores of everybody in the room to zero?")) return;
+    this.sudoku.resetScores();
   }
 
   /** The set-up of the game in play: "Start puzzle" after a solved puzzle plays another with the same settings. */
@@ -557,7 +565,7 @@ export class SudokuGame extends PageElement {
     const round = this.sudoku.round;
     if (round && !round.isComplete() && !confirm("Replace the current game for everyone in the room?")) return;
     this.newGameOpen = false;
-    this.sudoku.newGame(this.setup());
+    this.sudoku.newGame(this.setup(), this.zeroScores);
   }
 
   // --- Rendering ----------------------------------------------------------------
@@ -829,6 +837,7 @@ export class SudokuGame extends PageElement {
                 <strong>${total}</strong>
               </li>`)}
           </ul>
+          <button type="button" class="btn btn-sm btn-outline-secondary mb-3" id="sudokuResetScores" @click=${() => this.resetScores()}><i class="bi bi-arrow-counterclockwise"></i> Reset scores</button>
 
           <h3 class="h6">Hints and notes <small class="text-muted">(only for you)</small></h3>
           <div class="form-check">
@@ -942,6 +951,7 @@ export class SudokuGame extends PageElement {
               <b class="sdk-total">${total}</b>
             </li>`)}
         </ul>
+        <button type="button" class="sdk-reset" id="sudokuDoneReset" @click=${() => this.resetScores()}><i class="bi bi-arrow-counterclockwise"></i> Reset scores</button>
         <div class="sdk-done-actions">
           <button type="button" class="sdk-btn" id="sudokuMenu" aria-label="Menu" title="Menu" @click=${() => this.openMenu()}><i class="bi bi-list"></i></button>
           <button type="button" class="sdk-btn" id="sudokuSettings" aria-label="Settings for the next round" title="Settings for the next round" @click=${() => this.openNewGame()}><i class="bi bi-gear"></i></button>
@@ -957,8 +967,13 @@ export class SudokuGame extends PageElement {
       <main class="sdk-empty" id="sudokuNewGame">
         <div class="card"><div class="card-body">
           <h2 class="h5">New game in room ${this.roomCode}</h2>
-          <p class="text-muted">${unfinished ? "This replaces the current game for everybody in the room. " : ""}Points of finished puzzles stay in the room's total.</p>
+          <p class="text-muted">${unfinished ? "This replaces the current game for everybody in the room. " : ""}Points of finished puzzles stay in the room's total, unless you start from zero.</p>
           ${this.setupForm("sudokuNew")}
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="sudokuNewZero" .checked=${this.zeroScores}
+                   @change=${(e: Event) => (this.zeroScores = (e.target as HTMLInputElement).checked)}>
+            <label class="form-check-label" for="sudokuNewZero">Start the scores from zero</label>
+          </div>
           <button class="btn btn-primary w-100" id="sudokuStartNew" @click=${() => this.startNewGame()}>${this.sudoku.status === "finished" ? "Start" : "Start new game"}</button>
           <button class="btn btn-link w-100 mt-1" id="sudokuCancelNew" @click=${() => (this.newGameOpen = false)}>Cancel</button>
         </div></div>

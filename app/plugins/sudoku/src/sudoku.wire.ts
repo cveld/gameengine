@@ -28,6 +28,8 @@ export interface SyncPayload extends RoundSpec {
   phase: Phase;
   epoch: number;
   results: [index: number, points: [string, number][]][];
+  /** Scores count from this puzzle number on (see `SudokuService.scoresFrom`). */
+  scoresFrom?: number;
 }
 
 export interface PhasePayload {
@@ -101,6 +103,11 @@ export function cleanSnapshot(value: unknown): Snapshot | undefined {
 
 export function cleanPhase(phase: unknown, epoch: unknown): PhasePayload | undefined {
   return isPhase(phase) && isInt(epoch) && epoch >= 0 && epoch < 1e9 ? { phase, epoch } : undefined;
+}
+
+/** The puzzle number scores count from; anything that is not a sensible number counts as 0 (everything). */
+export function cleanScoresFrom(value: unknown): number {
+  return isInt(value) && value > 0 && value <= 1e6 ? value : 0;
 }
 
 /** Per-puzzle results in their wire form (index, [player, points][]) back to the in-memory record. */
