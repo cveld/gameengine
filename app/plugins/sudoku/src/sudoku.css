@@ -445,14 +445,14 @@
 .sdk-puzzle .sdk-you { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 .sdk-puzzle small { max-width: 100%; overflow: hidden; color: #6c757d; text-overflow: ellipsis; white-space: nowrap; font-size: 0.72rem; }
 .sdk-board-btn {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  padding: 2px 5px;
+  display: block;
+  width: 100%;
+  margin-top: 3px;
+  padding: 2px 4px;
   border: 0;
   background: none;
   color: #6c757d;
-  font-size: 0.8rem;
+  font-size: 0.75rem;
 }
 .sdk-board-btn:hover { color: #0d6efd; }
 .sdk-rank { flex: none; width: 1.4em; color: #6c757d; text-align: center; font-variant-numeric: tabular-nums; }

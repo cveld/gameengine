@@ -550,15 +550,45 @@ test("sudoku race: the player list and the room's result list follow the others 
   await solve(host);
   await host.waitForSelector("#sudokuRoomRank");
   // The server is slow to take the guest's time, but the result list of the room shows it at once.
-  postDelay = 4000;
+  postDelay = 15000;
   await host.click("#sudokuOnline");
   await solve(guest);
-  await host.waitForFunction(() => /done in/.test(document.querySelector('#sudokuWho li[data-who="Gus"]')?.textContent ?? ""), null, { timeout: 3000 });
+  await host.waitForFunction(() => /done in/.test(document.querySelector('#sudokuWho li[data-who="Gus"]')?.textContent ?? ""), null, { timeout: 10000 });
   await host.click("#sudokuPlayers .btn-outline-secondary.w-100");
-  await host.waitForSelector('#sudokuRaceBoard li[data-done-player="Gus"]', { timeout: 2000 });
+  await host.waitForSelector('#sudokuRaceBoard li[data-done-player="Gus"]', { timeout: 6000 });
   assert.ok((await host.textContent("#sudokuRoomRank")).includes("of 2 in the room"));
   postDelay = 0;
   for (const p of [host, guest]) await p.context().close();
+});
+
+test("sudoku race: the overview shows everybody's times and follows them without a reload", { skip }, async () => {
+  const ann = await open("Ann");
+  await ann.click("#sudokuRaceOpen");
+  await ann.waitForSelector("#sudokuPicker");
+  await ann.click('#sudokuSetSize [data-value="6"]');
+  await ann.click('#sudokuSetDifficulty [data-value="easy"]');
+  assert.match(await ann.textContent('[data-board="6"]'), /Times/, "a visible way to the list of everybody");
+  // Somebody else (no room, another browser) sets a time on puzzle 6.
+  const bob = await open("Bob");
+  await bob.click("#sudokuRaceOpen");
+  await bob.waitForSelector("#sudokuPicker");
+  await pick(bob, 6, "easy", 6);
+  await solve(bob);
+  await bob.waitForSelector("#sudokuRank");
+  // Ann's overview picks it up by itself, also the list of that puzzle when it is open.
+  await ann.waitForFunction(() => /Bob/.test(document.querySelector('.sdk-puzzle[data-number="6"] small')?.textContent ?? ""), null, { timeout: 20000 });
+  assert.match(await ann.textContent('[data-board="6"]'), /1 time/);
+  await ann.click('[data-board="6"]');
+  await ann.waitForFunction(() => document.querySelectorAll("#sudokuBoardList li").length === 1);
+  const cy = await open("Cy");
+  await cy.click("#sudokuRaceOpen");
+  await cy.waitForSelector("#sudokuPicker");
+  await pick(cy, 6, "easy", 6);
+  await cy.waitForTimeout(1200);
+  await solve(cy);
+  await cy.waitForSelector("#sudokuRank");
+  await ann.waitForFunction(() => document.querySelectorAll("#sudokuBoardList li").length === 2, null, { timeout: 20000 });
+  for (const p of [ann, bob, cy]) await p.context().close();
 });
 
 finish();

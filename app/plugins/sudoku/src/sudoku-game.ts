@@ -246,9 +246,6 @@ export class SudokuGame extends PageElement {
     // The clock of a race on the screen.
     const ticker = window.setInterval(() => this.racing && this.raceGame.status === "playing" && this.raceGame.puzzle && (this.clock += 1), 1000);
     this.track(() => window.clearInterval(ticker));
-    // The choice of puzzles stays up to date: times of others (and ours) show up while it is on the screen.
-    const times = window.setInterval(() => this.racing && !this.raceGame.puzzle && !document.hidden && this.loadSummary(true), 15000);
-    this.track(() => window.clearInterval(times));
     // Presence is time based (heartbeats): refresh the online dots now and then.
     const refresh = window.setInterval(() => this.requestUpdate(), 5000);
     this.track(() => window.clearInterval(refresh));
@@ -994,7 +991,14 @@ export class SudokuGame extends PageElement {
   /** Fetches the times on the screen again: the puzzle that was just solved, or the overview. */
   private refreshTimes() {
     if (!this.racing || document.hidden) return;
-    if (this.onOverview) this.loadSummary(true);
+    if (this.onOverview) {
+      this.loadSummary(true);
+      // The list of one puzzle that is open follows too.
+      const open = this.boardOf;
+      if (open && !open.failed) void fetchBoard(puzzleId(open.ref)).then(board => {
+        if (board && this.boardOf?.ref === open.ref) this.boardOf = { ref: open.ref, board };
+      });
+    }
     else if (this.raceGame.result) void this.raceGame.loadBoard();
   }
 
@@ -1811,11 +1815,11 @@ export class SudokuGame extends PageElement {
                     <small>${best ? html`${formatTime(best.score)} ${best.name}` : this.summary ? "no times" : "…"}</small>
                   </button>
                   ${this.racersMark(ref, racedNow)}
-                  <button type="button" class="sdk-board-btn" data-board=${ref.number} aria-label=${`Best times of puzzle ${ref.number}`} title="Best times" @click=${() => this.openBoard(ref)}><i class="bi bi-trophy"></i></button>
+                  <button type="button" class="sdk-board-btn" data-board=${ref.number} aria-label=${`Everybody's times of puzzle ${ref.number}`} title="Everybody's times" @click=${() => this.openBoard(ref)}><i class="bi bi-trophy"></i> ${info?.count ? `${info.count} ${info.count === 1 ? "time" : "times"}` : "Times"}</button>
                 </li>`;
             })}
           </ol>
-          <p class="form-text mt-0">Big time: your best. Below it: the best time of everybody and whose it is.${this.summary ? "" : " Loading the best times…"}</p>
+          <p class="form-text mt-0">Big time: your best. Below it: the best time of everybody and whose it is. Tap <i class="bi bi-trophy"></i> under a puzzle to see everybody's times. The times update by themselves.${this.summary ? "" : " Loading the best times…"}</p>
           ${this.shareRoomBox()}
           <button class="btn btn-outline-primary w-100" id="sudokuPickShare" @click=${() => this.shareSet()}><i class="bi ${this.raceShared ? "bi-check2" : "bi-share"}"></i> ${this.raceShared ? "Link copied" : "Share this page"}</button>
           <button class="btn btn-link w-100" id="sudokuPickBack" @click=${() => this.closeRace()}>${this.joined ? "Back to the room" : "Back to the lobby"}</button>

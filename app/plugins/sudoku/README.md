@@ -142,6 +142,10 @@ the shared board and see a stopwatch next to the name of everybody who is racing
   done with a time), and "Racing now": the puzzles somebody is racing, with who, and a "Race it" button
   to race along. On the choice of puzzles a stopwatch with a number marks a puzzle that is being raced by
   that many players of the room. It is all computed from the `racing`/`race` of `sudoku.announce`.
+- **The overview of puzzles** shows, per puzzle, your best time, the best time of everybody with the name,
+  and under it a **Times** button (with the number of players that have a time) that opens the list of
+  everybody's times of that puzzle. The overview and an open list refresh themselves every 10 seconds
+  (and a moment after somebody of the room finishes).
 - **Real time**: the list of players and the result list of a solved puzzle follow the room as it
   happens. The room ranking is the server's list plus what the others announced in `race` (`roomBoard`), so a
   result shows up the moment it is announced, before the server has it; when somebody finishes the times are
