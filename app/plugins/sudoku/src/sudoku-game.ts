@@ -5,9 +5,10 @@ import { profile } from "@/engine/profile";
 import { signalr } from "@/engine/signalr";
 import { readJson, writeJson } from "@/engine/storage";
 import { cornerSlot, DIFFICULTIES, RULE_MODES, SIZES, type Difficulty, type Round, type RuleMode, type Size } from "./sudoku.logic";
-import { SERIES_LENGTHS, START_MODES, type SeriesLength, type Setup, type StartMode } from "./sudoku.series";
+import { formatTime, rankRace, raceScore, RACE_PENALTY_MS, SERIES_LENGTHS, START_MODES, type SeriesLength, type Setup, type StartMode } from "./sudoku.series";
 import { clearSession, loadSession, saveSession, type MarkRecord, type SavedMarks, type SavedSession } from "./sudoku.session";
 import { LobbyService, SudokuService, type FillFeedback, type LobbyGame } from "./sudoku.service";
+import { hiscoreCategories, loadHiscores, topHiscores, type Hiscore } from "./sudoku.hiscores";
 import { UndoStack, type UndoAction } from "./sudoku.undo";
 import "./sudoku.css";
 
@@ -24,6 +25,7 @@ const MODE_LABEL: Record<InputMode, string> = { digit: "Digit", corner: "Corner 
 const RULE_LABEL: Record<RuleMode, string> = { check: "Instant check", free: "Free entry" };
 const START_LABEL: Record<StartMode, string> = { free: "Join anytime", together: "Start together" };
 const seriesLabel = (total: number) => (total === 1 ? "1 puzzle" : `Series of ${total}`);
+const PLAY_LABEL = { shared: "Shared board", race: "Race" } as const;
 const sizeLabel = (size: number) => `${size}×${size}`;
 const titleCase = (s: string) => s[0].toUpperCase() + s.slice(1);
 
@@ -106,6 +108,10 @@ export class SudokuGame extends PageElement {
   @state() private size: Size = 9;
   @state() private start: StartMode = "free";
   @state() private seriesTotal: SeriesLength = 1;
+  /** Race: everybody solves the same puzzle on their own board. */
+  @state() private race = false;
+  /** Bumped every second while a race is timed, so that the clock on the screen runs. */
+  @state() private clock = 0;
   @state() private hints: Hints = { wrong: false, notes: false, clean: true, ...readJson<Partial<Hints>>(HINTS_KEY, {}) };
   @state() private menuOpen = false;
   /** The set-up form for a new game in this room. */
@@ -154,6 +160,8 @@ export class SudokuGame extends PageElement {
     // Presence is time based (heartbeats): refresh the online dots now and then.
     const refresh = window.setInterval(() => this.requestUpdate(), 5000);
     this.track(() => window.clearInterval(refresh));
+    const ticker = window.setInterval(() => this.sudoku.isRace && this.sudoku.status === "playing" && (this.clock += 1), 1000);
+    this.track(() => window.clearInterval(ticker));
 
     // The room lives in the URL (/sudoku?room=ABCD): invite links work, and the
     // browser's back button leaves the room and returns to the lobby. Without a
@@ -207,7 +215,10 @@ export class SudokuGame extends PageElement {
   }
 
   private setup(): Setup {
-    return { size: this.size, start: this.start, seriesTotal: this.seriesTotal, difficulty: this.difficulty, mode: this.ruleMode };
+    // A race is one puzzle with instant check: that is what the mistakes are counted on.
+    return this.race
+      ? { size: this.size, start: this.start, seriesTotal: 1, difficulty: this.difficulty, mode: "check", race: true }
+      : { size: this.size, start: this.start, seriesTotal: this.seriesTotal, difficulty: this.difficulty, mode: this.ruleMode };
   }
 
   /** Starts a game in the room we joined when nobody was there. */
@@ -541,6 +552,7 @@ export class SudokuGame extends PageElement {
     this.seriesTotal = spec.seriesTotal;
     this.difficulty = spec.difficulty;
     this.ruleMode = spec.mode;
+    this.race = spec.race === true;
     this.menu?.close();
     this.zeroScores = false;
     this.newGameOpen = true;
@@ -554,10 +566,16 @@ export class SudokuGame extends PageElement {
   /** The set-up of the game in play: "Start puzzle" after a solved puzzle plays another with the same settings. */
   private specSetup(): Setup {
     const spec = this.sudoku.spec!;
-    return { size: spec.size, start: spec.start, seriesTotal: spec.seriesTotal, difficulty: spec.difficulty, mode: spec.mode };
+    return { size: spec.size, start: spec.start, seriesTotal: spec.seriesTotal, difficulty: spec.difficulty, mode: spec.mode, race: spec.race };
   }
 
   private startAgain() {
+    // A new race puzzle replaces the one the others are still busy with.
+    const round = this.sudoku.round;
+    if (round && this.sudoku.isRace) {
+      const racing = this.sudoku.racersBusy();
+      if (racing.length && !confirm(`${racing.join(" and ")} ${racing.length === 1 ? "is" : "are"} still solving this puzzle. Start a new one for everybody?`)) return;
+    }
     this.sudoku.newGame(this.specSetup());
   }
 
@@ -640,7 +658,7 @@ export class SudokuGame extends PageElement {
         <div class="flex-grow-1 min-w-0">
           <div class="fw-semibold text-truncate">${game.host}'s game <small class="text-muted">${game.code}</small></div>
           <div class="small text-muted">
-            ${sizeLabel(game.size)} · ${seriesLabel(game.seriesTotal)} · ${START_LABEL[game.start as StartMode]} · ${titleCase(game.difficulty)} · ${RULE_LABEL[game.mode as RuleMode]}
+            ${game.race ? "Race · " : ""}${sizeLabel(game.size)} · ${game.race ? "" : `${seriesLabel(game.seriesTotal)} · `}${START_LABEL[game.start as StartMode]} · ${titleCase(game.difficulty)}${game.race ? "" : ` · ${RULE_LABEL[game.mode as RuleMode]}`}
             · ${game.players} ${game.players === 1 ? "player" : "players"} · ${state}
           </div>
         </div>
@@ -652,13 +670,18 @@ export class SudokuGame extends PageElement {
   /** The game set-up form (grid, start, puzzles, difficulty, rules), shared by the lobby and an empty room. */
   private setupForm(prefix = "sudoku") {
     return html`
+                ${this.choice("Game", ["shared", "race"] as const, this.race ? "race" : "shared", v => PLAY_LABEL[v], v => (this.race = v === "race"), `${prefix}Play`)}
+                <p class="form-text mt-0">${this.race
+                  ? `Everybody solves the same puzzle on their own board. Your time counts, plus ${RACE_PENALTY_MS / 1000} seconds for every mistake. Compare your times with the others afterwards.`
+                  : "Everybody fills in the same board; points for every digit."}</p>
                 ${this.choice("Grid", SIZES, this.size, sizeLabel, v => (this.size = v), `${prefix}Size`)}
                 ${this.choice("Start", START_MODES, this.start, v => START_LABEL[v], v => (this.start = v), `${prefix}Start`)}
                 <p class="form-text mt-0">${this.start === "together"
                   ? "Everybody who joins taps Ready; when all are ready a 5 second countdown starts the game for all of them. Nobody can join once it has started."
                   : "The first puzzle starts at once and others can join at any time."}</p>
+                ${this.race ? nothing : html`
                 ${this.choice("Puzzles", SERIES_LENGTHS, this.seriesTotal, seriesLabel, v => (this.seriesTotal = v), `${prefix}Series`)}
-                <p class="form-text mt-0">${this.seriesTotal === 1 ? "One puzzle; the best score wins." : "Five puzzles one after another (5 seconds in between); points add up and the best total wins."}</p>
+                <p class="form-text mt-0">${this.seriesTotal === 1 ? "One puzzle; the best score wins." : "Five puzzles one after another (5 seconds in between); points add up and the best total wins."}</p>`}
                 <div class="row g-2 mb-2">
                   <div class="col-6">
                     <label class="form-label small mb-0" for=${`${prefix}Difficulty`}>Difficulty</label>
@@ -667,7 +690,7 @@ export class SudokuGame extends PageElement {
                       ${DIFFICULTIES.map(d => html`<option value=${d} ?selected=${d === this.difficulty}>${titleCase(d)}</option>`)}
                     </select>
                   </div>
-                  <div class="col-6">
+                  <div class="col-6" ?hidden=${this.race}>
                     <label class="form-label small mb-0" for=${`${prefix}Rules`}>Rules</label>
                     <select class="form-select form-select-sm" id=${`${prefix}Rules`} .value=${this.ruleMode}
                             @change=${(e: Event) => (this.ruleMode = (e.target as HTMLSelectElement).value as RuleMode)}>
@@ -675,7 +698,7 @@ export class SudokuGame extends PageElement {
                     </select>
                   </div>
                 </div>
-                <p class="form-text mt-0">${this.ruleMode === "check"
+                <p class="form-text mt-0" ?hidden=${this.race}>${this.ruleMode === "check"
                   ? "Instant check: a correct digit is yours (+10) and locked; a wrong digit is refused (−5)."
                   : "Free entry: any digit stays until changed; correct digits lock. +10 per correct digit, no penalty."}</p>
     `;
@@ -720,6 +743,7 @@ export class SudokuGame extends PageElement {
                 </div>
               </div>
             </div>
+            ${this.hiscoresCard()}
           </div>
 
           <div class="col-lg-6">
@@ -736,6 +760,7 @@ export class SudokuGame extends PageElement {
   }
 
   private strip(round: Round) {
+    if (this.sudoku.isRace) return this.raceStrip(round);
     const totals = this.sudoku.standings();
     const rows = [...this.sudoku.players.values()]
       .filter(p => this.sudoku.isOnline(p.clientId) || totals.has(p.clientId))
@@ -749,6 +774,29 @@ export class SudokuGame extends PageElement {
             <span class="sdk-name">${player.name}${player.clientId === this.sudoku.clientId ? " (you)" : ""}</span>
             <b class="sdk-points">${points}</b>
           </li>`)}
+      </ul>`;
+  }
+
+  /** Race: every player with their time once finished, and ours running. */
+  private raceStrip(round: Round) {
+    const done = this.sudoku.race[round.n] ?? {};
+    const ranked = rankRace(done);
+    const rows = [...this.sudoku.players.values()]
+      .filter(p => this.sudoku.isOnline(p.clientId) || done[p.clientId])
+      .map(p => ({ player: p, rank: ranked.findIndex(r => r.clientId === p.clientId), entry: done[p.clientId] }))
+      .sort((a, b) => (a.rank < 0 ? 1e9 : a.rank) - (b.rank < 0 ? 1e9 : b.rank) || a.player.joinedAt - b.player.joinedAt);
+    const mine = round.scores().find(s => s.clientId === this.sudoku.clientId)?.mistakes ?? 0;
+    return html`
+      <ul class="sdk-strip" data-race>
+        ${rows.map(({ player, entry }) => {
+          const me = player.clientId === this.sudoku.clientId;
+          return html`
+          <li class=${this.sudoku.isOnline(player.clientId) ? "" : "offline"} data-player=${player.name}>
+            <span class="sdk-dot" style="background: ${this.color(player.clientId)}"></span>
+            <span class="sdk-name">${player.name}${me ? " (you)" : ""}</span>
+            <b class="sdk-points" title=${entry ? `${entry.mistakes} mistakes` : ""}>${entry ? formatTime(raceScore(entry)) : me ? html`${formatTime(this.sudoku.elapsedMs())}${mine ? html` <small class="text-danger">✗${mine}</small>` : nothing}` : html`<i class="bi bi-hourglass-split"></i>`}</b>
+          </li>`;
+        })}
       </ul>`;
   }
 
@@ -823,9 +871,20 @@ export class SudokuGame extends PageElement {
             <button class="btn btn-sm btn-outline-secondary" aria-label="Close" @click=${() => this.menu?.close()}><i class="bi bi-x-lg"></i></button>
           </div>
           <p class="small text-muted mb-2" id="sudokuSummary">
-            ${sizeLabel(spec.size)} · ${seriesLabel(spec.seriesTotal)}${series ? ` (puzzle ${spec.seriesIndex})` : ""} · ${START_LABEL[spec.start]} · ${titleCase(spec.difficulty)} · ${RULE_LABEL[spec.mode]}
+            ${spec.race ? "Race · " : ""}${sizeLabel(spec.size)}${spec.race ? "" : ` · ${seriesLabel(spec.seriesTotal)}${series ? ` (puzzle ${spec.seriesIndex})` : ""}`} · ${START_LABEL[spec.start]} · ${titleCase(spec.difficulty)}${spec.race ? "" : ` · ${RULE_LABEL[spec.mode]}`}
           </p>
 
+          ${spec.race ? html`
+          <h3 class="h6">This puzzle</h3>
+          <ol class="sdk-hiscores mb-3" id="sudokuRaceScores">
+            ${this.raceRows(round).map(({ p, rank, entry, score }) => html`
+              <li class=${p.clientId === this.sudoku.clientId ? "mine" : ""}>
+                <span class="sdk-rank">${rank || "…"}</span><span class="sdk-name">${p.name}</span>
+                ${entry ? html`<small class="text-muted">${formatTime(entry.ms)}${entry.mistakes ? ` + ${entry.mistakes} ✗` : ""}</small><b>${formatTime(score)}</b>` : html`<small class="text-muted">still playing</small>`}
+              </li>`)}
+          </ol>
+          <h3 class="h6">Hiscores <small class="text-muted">${sizeLabel(spec.size)} · ${titleCase(spec.difficulty)}</small></h3>
+          <div class="mb-3" id="sudokuHiscores">${this.hiscoreList(spec.size, spec.difficulty)}</div>` : html`
           <h3 class="h6">${series ? "Series scores" : "Scores"}</h3>
           <p class="small text-muted mb-1">The bold number is the total over all puzzles in this room; the small figures belong to this puzzle.</p>
           <ul class="list-group mb-3">
@@ -837,7 +896,7 @@ export class SudokuGame extends PageElement {
                 <strong>${total}</strong>
               </li>`)}
           </ul>
-          <button type="button" class="btn btn-sm btn-outline-secondary mb-3" id="sudokuResetScores" @click=${() => this.resetScores()}><i class="bi bi-arrow-counterclockwise"></i> Reset scores</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary mb-3" id="sudokuResetScores" @click=${() => this.resetScores()}><i class="bi bi-arrow-counterclockwise"></i> Reset scores</button>`}
 
           <h3 class="h6">Hints and notes <small class="text-muted">(only for you)</small></h3>
           <div class="form-check">
@@ -883,6 +942,10 @@ export class SudokuGame extends PageElement {
     const spec = this.sudoku.spec!;
     const status = this.sudoku.status;
     const round = this.sudoku.round!;
+    if (spec.race) {
+      const mine = this.sudoku.race[round.n]?.[this.sudoku.clientId];
+      return html`<div class="sdk-solved" role="status" id="sudokuBanner">Puzzle solved!${mine ? html` Time <strong>${formatTime(mine.ms)}</strong>${mine.mistakes ? ` + ${mine.mistakes} × ${RACE_PENALTY_MS / 1000} s` : ""}` : nothing}</div>`;
+    }
     // The winner of a single puzzle is decided on that puzzle; the winner of a series on the total of all its puzzles.
     const series = spec.seriesTotal > 1;
     const { names, points } = this.bestOf(series ? this.sudoku.standings() : new Map(round.scores().map(s => [s.clientId, s.points])));
@@ -905,7 +968,7 @@ export class SudokuGame extends PageElement {
       <main class="sdk-wait" id="sudokuWait">
         <h2 class="h4 mb-2">${counting ? "Get set!" : "Waiting for players"}</h2>
         <div class="sdk-chips">
-          <span>${sizeLabel(spec.size)}</span><span>${seriesLabel(spec.seriesTotal)}</span><span>${titleCase(spec.difficulty)}</span><span>${RULE_LABEL[spec.mode]}</span>
+          ${spec.race ? html`<span>Race</span>` : nothing}<span>${sizeLabel(spec.size)}</span>${spec.race ? nothing : html`<span>${seriesLabel(spec.seriesTotal)}</span>`}<span>${titleCase(spec.difficulty)}</span>${spec.race ? nothing : html`<span>${RULE_LABEL[spec.mode]}</span>`}
         </div>
         ${counting
           ? html`<div class="sdk-count" id="sudokuCountdown" role="timer" aria-live="polite">${this.secondsLeft}</div><p class="text-muted mb-2">The game starts for everybody now.</p>`
@@ -934,6 +997,7 @@ export class SudokuGame extends PageElement {
   /** In place of the controls once the game is over: the room's scores, the settings for the next round, and Start. */
   private donePanel(round: Round) {
     const spec = this.sudoku.spec!;
+    if (spec.race) return this.raceDonePanel(round);
     const totals = this.sudoku.standings();
     const mine = new Map(round.scores().map(s => [s.clientId, s.points]));
     const rows = [...this.sudoku.players.values()]
@@ -958,6 +1022,68 @@ export class SudokuGame extends PageElement {
           <button type="button" class="sdk-btn sdk-start" id="sudokuStartPuzzle" @click=${() => this.startAgain()}>${spec.seriesTotal > 1 ? "Start series" : "Start puzzle"}</button>
         </div>
       </section>`;
+  }
+
+  /** Race: this puzzle's finished players best first, then the players still busy. */
+  private raceRows(round: Round) {
+    const players = this.sudoku.players;
+    const done = rankRace(this.sudoku.race[round.n]).filter(r => players.has(r.clientId))
+      .map((r, i) => ({ p: players.get(r.clientId)!, rank: i + 1, entry: r.entry, score: r.score }));
+    const busy = [...players.values()].filter(p => this.sudoku.isOnline(p.clientId) && !this.sudoku.race[round.n]?.[p.clientId])
+      .map(p => ({ p, rank: 0, entry: undefined, score: 0 }));
+    return [...done, ...busy];
+  }
+
+  private raceDonePanel(round: Round) {
+    return html`
+      <section class="sdk-done" id="sudokuDone" aria-label="Race results">
+        <ol class="sdk-done-scores" id="sudokuRaceResults">
+          ${this.raceRows(round).map(({ p, rank, entry, score }) => html`
+            <li data-done-player=${p.name} class=${this.sudoku.isOnline(p.clientId) ? "" : "offline"}>
+              <span class="sdk-rank">${rank || "…"}</span>
+              <span class="sdk-dot" style="background: ${this.color(p.clientId)}"></span>
+              <span class="sdk-name">${p.name}${p.clientId === this.sudoku.clientId ? " (you)" : ""}</span>
+              ${entry
+                ? html`<small class="text-muted">${formatTime(entry.ms)}${entry.mistakes ? ` + ${entry.mistakes} ✗` : ""}</small><b class="sdk-total">${formatTime(score)}</b>`
+                : html`<small class="text-muted">still playing</small>`}
+            </li>`)}
+        </ol>
+        <div class="sdk-done-actions">
+          <button type="button" class="sdk-btn" id="sudokuMenu" aria-label="Menu and hiscores" title="Menu and hiscores" @click=${() => this.openMenu()}><i class="bi bi-list"></i></button>
+          <button type="button" class="sdk-btn" id="sudokuSettings" aria-label="Settings for the next round" title="Settings for the next round" @click=${() => this.openNewGame()}><i class="bi bi-gear"></i></button>
+          <button type="button" class="sdk-btn sdk-start" id="sudokuStartPuzzle" @click=${() => this.startAgain()}>Start puzzle</button>
+        </div>
+      </section>`;
+  }
+
+  /** The best race results of one grid size and difficulty that this browser knows of. */
+  private hiscoreList(size: Size, difficulty: Difficulty, limit = 10, list?: Hiscore[]) {
+    const top = topHiscores(size, difficulty, limit, list);
+    if (!top.length) return html`<p class="small text-muted mb-0">No race times yet.</p>`;
+    return html`
+      <ol class="sdk-hiscores">
+        ${top.map(h => html`
+          <li class=${h.mine ? "mine" : ""}>
+            <span class="sdk-name">${h.name}</span>
+            <small class="text-muted">${formatTime(h.ms)}${h.mistakes ? ` + ${h.mistakes} ✗` : ""}</small>
+            <b>${formatTime(raceScore(h))}</b>
+          </li>`)}
+      </ol>`;
+  }
+
+  /** The hiscores of every grid size and difficulty with results (lobby). */
+  private hiscoresCard() {
+    const list = loadHiscores();
+    const categories = hiscoreCategories(list);
+    if (!categories.length) return nothing;
+    return html`
+      <h2 class="h5 mt-4">Race hiscores</h2>
+      <p class="form-text mt-0">Times this browser has seen: yours and those of the players in your races. Time plus ${RACE_PENALTY_MS / 1000} seconds per mistake.</p>
+      ${categories.map(c => html`
+        <details class="mb-2 sdk-hiscore-cat" ?open=${categories.length === 1} data-category=${`${c.size}/${c.difficulty}`}>
+          <summary>${sizeLabel(c.size)} · ${titleCase(c.difficulty)}</summary>
+          ${this.hiscoreList(c.size, c.difficulty, 10, list)}
+        </details>`)}`;
   }
 
   /** "New game" from the menu: the same set-up as in the lobby, for everyone in the room. */

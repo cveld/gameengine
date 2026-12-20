@@ -4,13 +4,14 @@ import { signalr } from "@/engine/signalr";
 import { Round, supersedes, type Difficulty, type FillResult, type RuleMode } from "./sudoku.logic";
 import type { SavedSession } from "./sudoku.session";
 import {
-  COUNTDOWN_MS, firstSpec, leaderMove, leaderOf, mergeResults, nextSpec, recordResult, newGameSpec, firstN, roundFromSpec, totalsFrom,
+  COUNTDOWN_MS, firstSpec, leaderMove, leaderOf, mergeResults, nextSpec, recordResult, newGameSpec, firstN, roundFromSpec, totalsFrom, recordRace, type RaceResults,
   type Member, type Phase, type Results, type RoundSpec, type Setup
 } from "./sudoku.series";
 import {
-  cleanLobbyGame, cleanPhase, cleanPlayer, cleanResults, cleanRoundId, cleanScoresFrom, cleanSnapshot, cleanSpec, isId, isInt, MAX_NAME_LENGTH, resultsToWire,
-  type AnnouncePayload, type FillFeedback, type FillPayload, type LobbyGame, type PhasePayload, type SudokuPlayer, type SyncPayload
+  cleanLobbyGame, cleanPhase, cleanPlayer, cleanResults, cleanRoundId, cleanRace, cleanRaceEntry, cleanScoresFrom, cleanSnapshot, cleanSpec, isId, isInt, MAX_NAME_LENGTH, raceToWire, resultsToWire,
+  type AnnouncePayload, type FillFeedback, type FillPayload, type LobbyGame, type PhasePayload, type RacePayload, type SudokuPlayer, type SyncPayload
 } from "./sudoku.wire";
+import { recordHiscore } from "./sudoku.hiscores";
 
 export type { FillFeedback, LobbyGame, SudokuPlayer };
 
@@ -23,6 +24,7 @@ export const SudokuOps = {
   sync: "sudoku.sync", // full state: puzzle, entries, mistakes, players, phase, series results
   newGame: "sudoku.newgame", // someone started a new puzzle (single-puzzle games)
   resetScores: "sudoku.resetscores", // scores count from a puzzle number on
+  race: "sudoku.race", // a player finished a race puzzle: time and mistakes
   phase: "sudoku.phase", // the leader starts or calls off the countdown, or starts the game
   fill: "sudoku.fill", // a player tries a digit in a cell
   cursor: "sudoku.cursor" // a player selected a cell
@@ -74,6 +76,8 @@ export class SudokuService {
    * it. Everybody keeps the highest value they hear of, so players that were away catch up.
    */
   scoresFrom = 0;
+  /** Race: the finished puzzles of every player (see `RaceResults`). */
+  race: RaceResults = {};
   /** When the countdown (or the pause between two puzzles) ends. */
   endsAt?: number;
   readonly players = new Map<string, SudokuPlayer>();
@@ -97,6 +101,9 @@ export class SudokuService {
   private lastLobbyKey = "";
   /** The puzzle whose result is already in `results`. */
   private recorded?: string;
+  /** Race: when this player's clock for the puzzle `raceRound` started (a race is timed on every screen on its own). */
+  private raceStart?: number;
+  private raceRound?: string;
   private client = signalr();
 
   constructor() {
@@ -117,6 +124,13 @@ export class SudokuService {
       if (spec) this.raiseScoresFrom(cleanScoresFrom(m.payload?.scoresFrom));
       // A new game of the room: nobody is ready yet for it.
       if (spec && this.adopt(spec)) this.resetReady();
+    });
+    c.on<RacePayload>(SudokuOps.race, m => {
+      if (!this.accepts(m.gameid, m.connectionid)) return;
+      const id = cleanRoundId(m.payload), entry = cleanRaceEntry(m.payload?.ms, m.payload?.mistakes);
+      if (!id || !entry || !isId(m.payload?.clientId)) return;
+      if (recordRace(this.race, id.n, m.payload.clientId, entry)) this.noteHiscore(id.n, m.payload.clientId, entry);
+      this.changed();
     });
     c.on<{ from: number }>(SudokuOps.resetScores, m => {
       if (this.accepts(m.gameid, m.connectionid) && this.raiseScoresFrom(cleanScoresFrom(m.payload?.from))) this.changed();
@@ -179,6 +193,26 @@ export class SudokuService {
     return this.spec && this.spec.seriesIndex < this.spec.seriesTotal ? "between" : "finished";
   }
 
+  get isRace(): boolean {
+    return this.spec?.race === true;
+  }
+
+  /** Race: the time on this player's clock, in milliseconds (it stops at the last digit). */
+  elapsedMs(now = Date.now()): number {
+    const round = this.round;
+    if (!round) return 0;
+    const done = this.race[round.n]?.[this.clientId];
+    if (done) return done.ms;
+    return this.raceStart !== undefined && this.raceRound === round.key ? Math.max(0, now - this.raceStart) : 0;
+  }
+
+  /** Race: the other players who are here and have not finished the current puzzle yet. */
+  racersBusy(): string[] {
+    const n = this.round?.n;
+    if (n === undefined) return [];
+    return [...this.players.values()].filter(p => p.clientId !== this.clientId && this.isOnline(p.clientId) && !this.race[n]?.[p.clientId]).map(p => p.name);
+  }
+
   /** Total points per player over the series so far (the current puzzle included). */
   standings(): Map<string, number> {
     // A series counts its own puzzles; otherwise the room's total over every puzzle since the last reset.
@@ -222,6 +256,9 @@ export class SudokuService {
     this.ready = restore?.ready ?? false;
     this.results = {};
     this.scoresFrom = restore?.scoresFrom ?? 0;
+    this.race = restore ? cleanRace(restore.race) : {};
+    this.raceStart = undefined;
+    this.raceRound = undefined;
     this.endsAt = undefined;
     this.recorded = undefined;
     this.players.clear();
@@ -238,10 +275,15 @@ export class SudokuService {
       this.phase = restore.phase;
       this.epoch = restore.epoch;
       mergeResults(this.results, cleanResults(restore.results));
+      // The timer of a race goes on while the page was away.
+      const restored = this.round as Round | undefined;
+      if (restored && restore.raceStart) [this.raceStart, this.raceRound] = [restore.raceStart, restored.key];
+      this.syncRaceClock();
     } else if (create) {
       this.adopt(firstSpec(create, randomSeed()));
       this.phase = create.start === "together" ? "waiting" : "playing";
       this.epoch = 1;
+      this.syncRaceClock();
     }
     this.hello();
     this.timer = window.setInterval(() => this.tick(), 500);
@@ -256,6 +298,7 @@ export class SudokuService {
     this.adopt(firstSpec(setup, randomSeed()));
     this.phase = setup.start === "together" ? "waiting" : "playing";
     this.epoch = 1;
+    this.syncRaceClock();
     this.announce();
     this.changed();
     this.announceLobby();
@@ -309,6 +352,7 @@ export class SudokuService {
     this.epoch += 1;
     this.phase = phase;
     this.endsAt = undefined;
+    this.syncRaceClock();
     this.send(SudokuOps.newGame, { ...spec, scoresFrom: this.scoresFrom });
     this.send<PhasePayload>(SudokuOps.phase, { phase, epoch: this.epoch });
     this.announce();
@@ -332,7 +376,8 @@ export class SudokuService {
     const ts = Date.now();
     const result = round.applyFill(cell, digit, this.clientId, ts);
     if (result === "ignored") return undefined;
-    this.send(SudokuOps.fill, { n: round.n, seed: round.seed, clientId: this.clientId, cell, digit, ts } satisfies FillPayload);
+    // On a race everybody has a board of their own: nothing of it is shared while it is played.
+    if (!this.isRace) this.send(SudokuOps.fill, { n: round.n, seed: round.seed, clientId: this.clientId, cell, digit, ts } satisfies FillPayload);
     this.feedback.emit({ cell, ok: result !== "wrong", mine: true });
     this.changed();
     return result;
@@ -345,12 +390,13 @@ export class SudokuService {
     return {
       room: this.room, name: this.name, clientId: this.clientId, joinedAt: this.joinedAt,
       round: this.spec, snapshot: round.snapshot(), players: [...this.players.values()],
-      phase: this.phase, epoch: this.epoch, ready: this.ready, results: resultsToWire(this.results), scoresFrom: this.scoresFrom
+      phase: this.phase, epoch: this.epoch, ready: this.ready, results: resultsToWire(this.results), scoresFrom: this.scoresFrom,
+      race: raceToWire(this.race), raceStart: this.raceRound === round.key ? this.raceStart : undefined
     };
   }
 
   selectCell(cell: number): void {
-    this.send(SudokuOps.cursor, { clientId: this.clientId, cell });
+    if (!this.isRace) this.send(SudokuOps.cursor, { clientId: this.clientId, cell });
   }
 
   // --- Room housekeeping ------------------------------------------------------
@@ -406,7 +452,7 @@ export class SudokuService {
     if (!round || !spec) return;
     this.send<SyncPayload>(SudokuOps.sync, {
       ...spec, snapshot: round.snapshot(), players: [...this.players.values()],
-      phase: this.phase, epoch: this.epoch, results: resultsToWire(this.results), scoresFrom: this.scoresFrom
+      phase: this.phase, epoch: this.epoch, results: resultsToWire(this.results), scoresFrom: this.scoresFrom, raceResults: raceToWire(this.race)
     });
   }
 
@@ -466,7 +512,11 @@ export class SudokuService {
     }
     this.adopt(spec);
     const snapshot = cleanSnapshot(payload.snapshot);
-    if (snapshot && this.round && this.round.n === spec.n && this.round.seed === spec.seed) this.round.merge(snapshot);
+    // The digits of another player are no business of a race.
+    if (snapshot && !spec.race && this.round && this.round.n === spec.n && this.round.seed === spec.seed) this.round.merge(snapshot);
+    for (const [n, row] of Object.entries(cleanRace(payload.raceResults))) {
+      for (const [id, entry] of Object.entries(row)) if (recordRace(this.race, Number(n), id, entry)) this.noteHiscore(Number(n), id, entry);
+    }
     mergeResults(this.results, cleanResults(payload.results));
     this.raiseScoresFrom(cleanScoresFrom(payload.scoresFrom));
     const phase = cleanPhase(payload.phase, payload.epoch);
@@ -475,7 +525,7 @@ export class SudokuService {
   }
 
   private onFill(room?: string, from?: string, payload?: FillPayload) {
-    if (!this.accepts(room, from) || !payload || !this.round || this.phase !== "playing") return;
+    if (!this.accepts(room, from) || !payload || !this.round || this.phase !== "playing" || this.isRace) return;
     const id = cleanRoundId(payload);
     if (!id || !isId(payload.clientId) || !isInt(payload.cell) || !isInt(payload.digit) || !isInt(payload.ts)) return;
     // A player who is ahead of us already works on the next puzzle of the series: catch up first.
@@ -497,6 +547,7 @@ export class SudokuService {
     this.round = roundFromSpec(spec);
     this.cursors.clear();
     this.endsAt = undefined;
+    this.syncRaceClock();
     this.roundChanged.emit();
     this.changed();
     return true;
@@ -530,7 +581,29 @@ export class SudokuService {
       const me = this.players.get(this.clientId);
       if (me) me.ready = false;
     }
+    this.syncRaceClock();
     return true;
+  }
+
+  /** The clock of a race runs from the moment the puzzle is being played (not while waiting) on this screen. */
+  private syncRaceClock() {
+    const round = this.round;
+    if (!round || !this.isRace || this.phase !== "playing") {
+      this.raceStart = undefined;
+      this.raceRound = undefined;
+    } else if (this.raceRound !== round.key || this.raceStart === undefined) {
+      this.raceStart = Date.now();
+      this.raceRound = round.key;
+    }
+  }
+
+  /** Keeps a race result in this browser's list of hiscores (as long as we know what the puzzle was). */
+  private noteHiscore(n: number, clientId: string, entry: { ms: number; mistakes: number }) {
+    const spec = this.spec;
+    if (!spec || !spec.race || spec.n !== n) return;
+    const name = this.players.get(clientId)?.name;
+    if (!name) return;
+    recordHiscore({ id: `${spec.seed}:${n}:${clientId}`, name, ...entry, size: spec.size, difficulty: spec.difficulty, mine: clientId === this.clientId });
   }
 
   /** Called after every change: notices a solved puzzle, records its result and starts the pause before the next one. */
@@ -539,7 +612,17 @@ export class SudokuService {
     if (!round || !spec || this.phase !== "playing" || !round.isComplete() || this.recorded === round.key) return;
     this.recorded = round.key;
     recordResult(this.results, round.n, round.scores());
+    if (spec.race) this.finishRace(round);
     if (spec.seriesIndex < spec.seriesTotal) this.endsAt = Date.now() + COUNTDOWN_MS;
+  }
+
+  /** Our time and mistakes for the puzzle we just solved; tells the room. A reloaded page does not time it again. */
+  private finishRace(round: Round) {
+    if (this.race[round.n]?.[this.clientId] || this.raceStart === undefined || this.raceRound !== round.key) return;
+    const entry = { ms: Math.max(0, Date.now() - this.raceStart), mistakes: round.scores().find(s => s.clientId === this.clientId)?.mistakes ?? 0 };
+    recordRace(this.race, round.n, this.clientId, entry);
+    this.noteHiscore(round.n, this.clientId, entry);
+    this.send<RacePayload>(SudokuOps.race, { n: round.n, seed: round.seed, clientId: this.clientId, ...entry });
   }
 
   // --- Lobby --------------------------------------------------------------------
@@ -550,13 +633,13 @@ export class SudokuService {
     return {
       code: this.room, host: this.name, size: spec.size, start: spec.start, seriesTotal: spec.seriesTotal, seriesIndex: spec.seriesIndex,
       difficulty: spec.difficulty, mode: spec.mode, players: this.members.length, phase: this.phase,
-      open: spec.start === "free" || this.phase === "waiting"
+      open: spec.start === "free" || this.phase === "waiting", race: spec.race === true
     };
   }
 
   private lobbyKey(): string {
     const g = this.lobbyGame();
-    return g ? [g.players, g.phase, g.seriesIndex, g.open, g.host, g.size, g.seriesTotal, g.start, g.difficulty, g.mode].join() : "";
+    return g ? [g.players, g.phase, g.seriesIndex, g.open, g.host, g.size, g.seriesTotal, g.start, g.difficulty, g.mode, g.race].join() : "";
   }
 
   private announceLobby() {

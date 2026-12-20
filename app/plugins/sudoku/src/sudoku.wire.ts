@@ -3,7 +3,7 @@
 // cleaners before it is used.
 import { CELLS, isDifficulty, isRuleMode, isSize, type RoundId, type Snapshot } from "./sudoku.logic";
 import {
-  isPhase, isSeriesLength, isStartMode, type Phase, type Results, type RoundSpec
+  isPhase, isSeriesLength, isStartMode, type Phase, type RaceEntry, type RaceResults, type Results, type RoundSpec
 } from "./sudoku.series";
 
 export const MAX_NAME_LENGTH = 20;
@@ -30,6 +30,15 @@ export interface SyncPayload extends RoundSpec {
   results: [index: number, points: [string, number][]][];
   /** Scores count from this puzzle number on (see `SudokuService.scoresFrom`). */
   scoresFrom?: number;
+  /** Race results per puzzle (see `RaceResults`). */
+  raceResults?: [n: number, entries: [clientId: string, ms: number, mistakes: number][]][];
+}
+
+/** A player tells the room that they finished the race puzzle `n`. */
+export interface RacePayload extends RoundId {
+  clientId: string;
+  ms: number;
+  mistakes: number;
 }
 
 export interface PhasePayload {
@@ -65,6 +74,7 @@ export interface LobbyGame {
   phase: string;
   /** Can a newcomer still join? */
   open: boolean;
+  race?: boolean;
 }
 
 export const isInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v);
@@ -91,6 +101,8 @@ export function cleanSpec(value: unknown): RoundSpec | undefined {
   const seriesIndex = v.seriesIndex ?? 1;
   const seriesSeed = v.seriesSeed ?? id.seed;
   if (!isInt(seriesIndex) || seriesIndex < 1 || seriesIndex > seriesTotal || !isInt(seriesSeed) || seriesSeed < 0 || seriesSeed > 0xffffffff) return undefined;
+  // A race is one puzzle with instant check (that is what the mistakes are counted on).
+  if (v.race === true) return { ...id, difficulty, mode: "check", size, start, seriesTotal: 1, seriesIndex: 1, seriesSeed, race: true };
   return { ...id, difficulty, mode, size, start, seriesTotal, seriesIndex, seriesSeed };
 }
 
@@ -140,6 +152,36 @@ export function cleanLobbyGame(value: unknown): LobbyGame | undefined {
   if (!isDifficulty(g.difficulty) || !isRuleMode(g.mode) || !isInt(g.players) || g.players < 0 || g.players > 99 || !isPhase(g.phase)) return undefined;
   return {
     code: g.code, host: g.host.trim().substring(0, MAX_NAME_LENGTH) || "Player", size: g.size, start: g.start, seriesTotal: g.seriesTotal,
-    seriesIndex: g.seriesIndex, difficulty: g.difficulty, mode: g.mode, players: g.players, phase: g.phase, open: g.open === true
+    seriesIndex: g.seriesIndex, difficulty: g.difficulty, mode: g.mode, players: g.players, phase: g.phase, open: g.open === true, race: g.race === true
   };
 }
+
+// --- Race results -------------------------------------------------------------------
+
+const MAX_RACE_PUZZLES = 50;
+const MAX_RACE_MS = 24 * 60 * 60 * 1000;
+
+/** One player's finished race puzzle, checked; undefined when it is not shaped like one. */
+export function cleanRaceEntry(ms: unknown, mistakes: unknown): RaceEntry | undefined {
+  return isInt(ms) && ms >= 0 && ms <= MAX_RACE_MS && isInt(mistakes) && mistakes >= 0 && mistakes <= 999 ? { ms, mistakes } : undefined;
+}
+
+export function cleanRace(value: unknown): RaceResults {
+  const out: RaceResults = {};
+  if (!Array.isArray(value)) return out;
+  for (const entry of value.slice(0, MAX_RACE_PUZZLES)) {
+    if (!Array.isArray(entry) || !isInt(entry[0]) || entry[0] < 1 || entry[0] > 1e6 || !Array.isArray(entry[1])) continue;
+    const row: Record<string, RaceEntry> = {};
+    for (const item of entry[1].slice(0, 32)) {
+      const e = Array.isArray(item) && isId(item[0]) ? cleanRaceEntry(item[1], item[2]) : undefined;
+      if (e) row[item[0]] = e;
+    }
+    out[entry[0]] = row;
+  }
+  return out;
+}
+
+/** The newest `MAX_RACE_PUZZLES` puzzles go on the wire. */
+export const raceToWire = (race: RaceResults): NonNullable<SyncPayload["raceResults"]> =>
+  Object.entries(race).map(([n, row]): [number, [string, number, number][]] => [Number(n), Object.entries(row).map(([id, e]) => [id, e.ms, e.mistakes])])
+    .sort((a, b) => b[0] - a[0]).slice(0, MAX_RACE_PUZZLES);

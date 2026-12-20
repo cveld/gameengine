@@ -11,12 +11,15 @@ const open = async (name, options = {}) => {
   return p;
 };
 /** Fills the "set up a game" form and creates the game. */
-const create = async (p, { size = 9, start = "free", series = 1, difficulty = "medium", rules = "check" } = {}) => {
+const create = async (p, { size = 9, start = "free", series = 1, difficulty = "medium", rules = "check", race = false } = {}) => {
+  if (race) await p.click('#sudokuPlay [data-value="race"]');
   await p.click(`#sudokuSize [data-value="${size}"]`);
   await p.click(`#sudokuStart [data-value="${start}"]`);
-  await p.click(`#sudokuSeries [data-value="${series}"]`);
+  if (!race) {
+    await p.click(`#sudokuSeries [data-value="${series}"]`);
+    await p.selectOption("#sudokuRules", rules);
+  }
   await p.selectOption("#sudokuDifficulty", difficulty);
-  await p.selectOption("#sudokuRules", rules);
   await p.click("#sudokuCreate");
 };
 const round = p => p.getAttribute(".sdk-board", "data-round");
@@ -371,6 +374,60 @@ test("sudoku lobby: Reset scores and a new game from zero start the room's point
   await host.click("#sudokuResetScores");
   assert.equal(await total(), 0);
   await host.context().close();
+});
+
+test("sudoku lobby: a race gives everybody their own board, times with mistakes, and hiscores", { skip }, async () => {
+  const host = await open("Hana");
+  await create(host, { size: 6, difficulty: "easy", race: true });
+  await host.waitForSelector(".sdk-board[data-size='6']");
+  assert.equal(await host.locator("#sudokuSeries").count(), 0, "a race is a single puzzle");
+
+  const guest = await open("Gus");
+  await listed(guest, "Hana's game");
+  assert.ok((await guest.locator("#sudokuGames .sdk-game", { hasText: "Hana's game" }).textContent()).includes("Race"));
+  await guest.locator("#sudokuGames .sdk-game", { hasText: "Hana's game" }).locator(".sdk-join").click();
+  await guest.waitForSelector(".sdk-board[data-size='6']");
+  assert.equal(await round(guest), await round(host), "the same puzzle");
+  for (const p of [host, guest]) await p.waitForFunction(() => document.querySelectorAll(".sdk-strip li").length === 2);
+
+  // Digits are not shared: the board of one player stays empty for the other.
+  await host.evaluate(() => {
+    const game = document.querySelector("sudoku-game"), r = game.sudoku.round;
+    const cell = [...Array(r.cells).keys()].find(c => !r.isLocked(c));
+    game.sudoku.fill(cell, r.puzzle.solution[cell]);
+    window.__cell = cell;
+  });
+  const cell = await host.evaluate(() => window.__cell);
+  assert.ok((await host.textContent(`.sdk-cell[data-cell="${cell}"]`)).trim().length > 0);
+  await guest.waitForTimeout(600);
+  assert.equal((await guest.textContent(`.sdk-cell[data-cell="${cell}"]`)).trim(), "", "nothing of the other board is shown");
+
+  // The host finishes with no mistakes; the guest sees that, and is still playing.
+  await solve(host);
+  await host.waitForSelector("#sudokuDone");
+  await guest.waitForFunction(() => document.querySelector('.sdk-strip li[data-player="Hana"] .sdk-points')?.textContent.includes(":"));
+  assert.equal(await guest.locator("#sudokuDone").count(), 0, "the guest still plays");
+  // The guest makes a mistake, then finishes: it costs 30 seconds.
+  await guest.evaluate(() => {
+    const game = document.querySelector("sudoku-game"), r = game.sudoku.round;
+    const cell = [...Array(r.cells).keys()].find(c => !r.isLocked(c));
+    game.sudoku.fill(cell, (r.puzzle.solution[cell] % r.size) + 1);
+  });
+  await solve(guest);
+  await guest.waitForSelector("#sudokuDone");
+  for (const p of [host, guest]) {
+    await p.waitForFunction(() => document.querySelectorAll("#sudokuRaceResults li .sdk-total").length === 2);
+    assert.deepEqual(await p.$$eval("#sudokuRaceResults li", rows => rows.map(r => r.dataset.donePlayer)), ["Hana", "Gus"], "ranked on time plus penalty");
+    assert.ok((await p.textContent("#sudokuRaceResults li:nth-child(2)")).includes("1 ✗"), "the mistake is shown");
+  }
+  // The menu lists this puzzle and the hiscores seen by this browser, the lobby too.
+  await guest.click("#sudokuMenu");
+  await guest.waitForFunction(() => document.querySelectorAll("#sudokuHiscores li").length === 2);
+  assert.equal(await guest.locator("#sudokuResetScores").count(), 0, "no points to reset in a race");
+  await guest.click("#sudokuLeave");
+  await guest.waitForSelector('.sdk-hiscore-cat[data-category="6/easy"]');
+  assert.equal(await guest.locator('.sdk-hiscore-cat[data-category="6/easy"] li').count(), 2);
+  for (const p of [host, guest]) await p.context().close();
 });
 
 finish();

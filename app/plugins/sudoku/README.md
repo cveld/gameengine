@@ -55,6 +55,31 @@ every client keeps the highest value it hears of (`sudoku.resetscores`, the `sud
 and `sudoku.sync` payloads, the saved session), so players that were away catch up. A
 series counts from its own first puzzle anyway.
 
+### Races
+
+In the set-up form **Game** is *Shared board* (everybody fills in one board, described
+above) or *Race*. In a race everybody solves the **same puzzle on their own board**
+(same seed): digits, cursors and notes are not shared (`sudoku.fill` and `sudoku.cursor`
+are not sent, a received fill or someone else's snapshot is ignored). A race is always one
+puzzle with Instant check, so that mistakes can be counted (a spec with `race: true` is
+normalised to that in `cleanSpec`).
+
+- **The clock** is each player's own: it starts when the puzzle is being played on that
+  screen (after the countdown of a game that starts together; at the moment of joining in a
+  game that is open to everybody) and stops at the last digit. It survives a page reload
+  (`raceStart` is in the saved session). It shows in the header strip next to your name.
+- **The score** is the time plus 30 seconds per mistake (`RACE_PENALTY_MS`, `raceScore`).
+  The header strip shows the finished players with that score, others with an hourglass.
+- When you finish, the controls give way to the same kind of panel as for a shared board,
+  but with the ranking of this puzzle (time, mistakes, total) and "still playing" for the
+  others, who appear as they finish. **Start puzzle** starts a new puzzle for everybody;
+  it asks first when others are still busy with the current one.
+- **Hiscores** (`sudoku.hiscores.ts`): every result this browser hears of, its own and those
+  of other players in the room, is kept in localStorage per grid size and difficulty (the
+  best 20 of each). The menu shows the top 10 of the current grid and difficulty and the
+  lobby lists all of them. There is no server, so every browser only knows the races it
+  took part in, and a time that was set while you were not in the room is not in your list.
+
 ### Rules
 
 Whoever starts a puzzle picks the **rules** (the mode travels with the puzzle):
@@ -118,7 +143,8 @@ replaces a stale local one when they answer the join.
 | File | Contents |
 |---|---|
 | `sudoku.logic.ts` (`src/`) | Pure logic, no DOM or network: grid geometry (9x9, 6x6), seeded generator and solver, `Round` (entries, mistakes, scores, rule modes), `supersedes`, `cornerSlot`. Unit tested in Node. |
-| `sudoku.series.ts` (`src/`) | Pure game flow: `Setup`/`RoundSpec`, the derived seeds of a series, `nextSpec`, the leader and ready check (`leaderOf`, `leaderMove`), results over a series (`recordResult`, `mergeResults`, `totals`). Unit tested in Node. |
+| `sudoku.series.ts` (`src/`) | Pure game flow: `Setup`/`RoundSpec`, the derived seeds of a series, `nextSpec`, the leader and ready check (`leaderOf`, `leaderMove`), results over a series (`recordResult`, `mergeResults`, `totals`, `totalsFrom`), race results (`recordRace`, `rankRace`, `raceScore`). Unit tested in Node. |
+| `sudoku.hiscores.ts` (`src/`) | The race times this browser has seen, per grid and difficulty (localStorage). |
 | `sudoku.undo.ts`, `sudoku.session.ts`, `sudoku.wire.ts` (`src/`) | Undo stack; saved session (localStorage, validated on load); wire types and input cleaners. |
 | `sudoku.service.ts` (`src/`) | `SudokuService`: a game on the shared SignalR client (presence, sync, phases, ready, series, fill, cursor, lobby announcements). `LobbyService`: the list of open games. |
 | `sudoku-game.ts`, `sudoku.css` (`src/`) | The Lit element: lobby, waiting room, board, controls, notes, hints, menu dialog, keyboard. |
@@ -181,6 +207,7 @@ messages (`connectionid`). Payloads from other clients are validated
 | `sudoku.query` | none | A newcomer asks everyone to announce and sync. |
 | `sudoku.sync` | round spec, entries, mistakes, players, phase, epoch, series results | Full state; merged into the local round. Entries are `[cell, by, ts, digit]`; the digit is missing in older messages and then means the solution. Missing setup fields mean a free-to-join single 9x9 puzzle. |
 | `sudoku.newgame` | a round spec | A new game for the room with its own set-up ("New game…"); receivers reset their ready flags. |
+| `sudoku.race` | `{ n, seed, clientId, ms, mistakes }` | A player finished race puzzle `n`. Everybody keeps a player's first result; `sudoku.sync` carries them all as `raceResults`. |
 | `sudoku.resetscores` | `{ from }` | "Reset scores": points count from puzzle number `from` on. The highest value wins. |
 | `sudoku.phase` | `{ phase, epoch }` | The leader starts or calls off the countdown, or starts the game. The higher `epoch` wins. |
 | `sudoku.fill` | `{ n, seed, clientId, cell, digit, ts }` | A player's attempt (digit 0 erases). Ignored when it is for another round. |
@@ -221,6 +248,9 @@ The lobby uses messages without a room, heard by every client on the page:
 - Only your own browser remembers a room (localStorage). When everyone has left
   and nobody saved the room, it and its scores are gone.
 - Notes and colors are not shared and not undoable across rounds.
+- Race times are measured on each player's own screen (the clock of the receiving
+  page, not a server), so a modified client can report any time. Accepted for a casual game,
+  like the visible solution above. Hiscores are per browser (see Races).
 
 ## Tests
 
@@ -240,5 +270,10 @@ The lobby uses messages without a room, heard by every client on the page:
   countdown that can be called off, a together-game closing to newcomers, a series
   moving from puzzle to puzzle with totals (and a late joiner receiving them), and every
   screen fitting a 360x560 phone.
+- `tests/sudoku-race.test.cjs`: race ranking and merging, time formatting, the
+  normalising of a race spec, validation of race results, and the hiscore list (per category,
+  once per result, best 20, garbage in storage).
+- `tests/browser/sudoku-lobby.test.cjs` also covers resetting the scores, and a race
+  between two players (own boards, times with a mistake, ranking, hiscores in the menu and lobby).
 - `tests/browser/sudoku-notes.test.cjs`: notes cleaned around a placed digit (own and
   another player's, one undo step, switchable) and the SudokuPad colours and wedges.

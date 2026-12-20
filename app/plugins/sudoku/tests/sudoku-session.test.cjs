@@ -25,7 +25,7 @@ const good = () => {
   return {
     room: "ABCD", name: "Carl", clientId: "me", joinedAt: NOW - 1000,
     round: { n: 3, seed: 99, difficulty: "hard", mode: "free", size: 6, start: "together", seriesTotal: 5, seriesIndex: 2, seriesSeed: 1234 },
-    snapshot: round.snapshot(), phase: "playing", epoch: 3, ready: false, results: [[1, [["me", 120], ["you", 80]]]], scoresFrom: 2,
+    snapshot: round.snapshot(), phase: "playing", epoch: 3, ready: false, results: [[1, [["me", 120], ["you", 80]]]], scoresFrom: 2, race: [[3, [["me", 95000, 1]]]], raceStart: NOW - 5000,
     players: [{ clientId: "me", name: "Carl", joinedAt: NOW - 1000, ready: false }, { clientId: "you", name: "Dee", joinedAt: NOW - 900, ready: true }],
     marks: { round: "3:99", cells: [[4, [1, 3], [2], [0, 5]]] }, savedAt: NOW - 10
   };
@@ -92,12 +92,13 @@ test("rounds and payloads from other clients are validated; missing fields mean 
 test("series results and lobby announcements are validated", () => {
   assert.deepEqual(wire.cleanResults([[1, [["a", 120], ["b", 3]]], [2, [["a", -5], [7, 1]]], [0, []], [1e6 + 1, []], "x"]), { 1: { a: 120, b: 3 }, 2: {} });
   assert.deepEqual(wire.cleanResults("nope"), {});
-  const game = { code: "AB12", host: "Carl", size: 6, start: "together", seriesTotal: 5, seriesIndex: 2, difficulty: "easy", mode: "free", players: 3, phase: "waiting", open: true };
+  const game = { code: "AB12", host: "Carl", size: 6, start: "together", seriesTotal: 5, seriesIndex: 2, difficulty: "easy", mode: "free", players: 3, phase: "waiting", open: true, race: false };
   assert.deepEqual(wire.cleanLobbyGame(game), game);
   for (const bad of [{ code: "ab 12" }, { size: 7 }, { start: "x" }, { seriesTotal: 2 }, { seriesIndex: 9 }, { players: -1 }, { phase: "done" }, { mode: "x" }]) {
     assert.equal(wire.cleanLobbyGame({ ...game, ...bad }), undefined, JSON.stringify(bad));
   }
   assert.equal(wire.cleanLobbyGame({ ...game, open: "yes" }).open, false);
+  assert.equal(wire.cleanLobbyGame({ ...game, race: true }).race, true);
 });
 
 test("the puzzle number scores count from is validated", () => {
