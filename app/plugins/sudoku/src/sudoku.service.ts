@@ -43,6 +43,10 @@ const randomSeed = () => Math.floor(Math.random() * 0x100000000);
 /** What the player sees of the game as a whole. */
 export type Status = "waiting" | "countdown" | "playing" | "between" | "finished";
 
+function newRoomCode(): string {
+  return Math.random().toString(36).substring(2, 6).toUpperCase().padEnd(4, "X");
+}
+
 /**
  * A Sudoku game (room) on top of the shared SignalR client. There is no server
  * state: every player keeps the full state and broadcasts changes (see
@@ -271,8 +275,17 @@ export class SudokuService {
 
   /** Creates a game in a new room and returns its code. */
   create(name: string, setup: Setup): string {
-    const code = Math.random().toString(36).substring(2, 6).toUpperCase().padEnd(4, "X");
+    const code = newRoomCode();
     this.join(code, name, undefined, setup);
+    return code;
+  }
+
+  /** Opens a new room without a game (nobody can be there yet) and returns its code; the first game is set up in it with `startHere`. */
+  open(name: string): string {
+    const code = newRoomCode();
+    this.join(code, name);
+    this.empty = true;
+    this.changed();
     return code;
   }
 

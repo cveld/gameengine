@@ -10,14 +10,16 @@ const open = async (name, options = {}) => {
   await p.fill("#sudokuName", name);
   return p;
 };
-/** Fills the "set up a game" form and creates the game. */
+/** Creates a room and sets up a game in it. */
 const create = async (p, { size = 9, start = "free", series = 1, difficulty = "medium", rules = "check" } = {}) => {
+  await p.click("#sudokuCreate");
+  await p.click("#sudokuTogether");
   await p.click(`#sudokuSize [data-value="${size}"]`);
   await p.click(`#sudokuStart [data-value="${start}"]`);
   await p.click(`#sudokuSeries [data-value="${series}"]`);
   await p.selectOption("#sudokuDifficulty", difficulty);
   await p.selectOption("#sudokuRules", rules);
-  await p.click("#sudokuCreate");
+  await p.click("#sudokuStartHere");
 };
 const round = p => p.getAttribute(".sdk-board", "data-round");
 const solve = p => p.evaluate(() => {
@@ -53,6 +55,7 @@ test("sudoku lobby: games appear with their setup and joining opens them", { ski
   assert.equal(await guest.locator("#sudokuGames .sdk-game").count(), 2);
 
   await row.locator(".sdk-join").click();
+  await guest.click("#sudokuTogether");
   await guest.waitForSelector(".sdk-board[data-size='6']");
   assert.equal(await round(guest), await round(host), "the guest plays the host's puzzle");
   assert.equal((await guest.textContent("#sudokuSeries")).trim(), "Puzzle 1/5");
@@ -78,6 +81,7 @@ test("sudoku lobby: a game that starts together waits for everyone to be ready, 
   await listed(guest, "waiting for players");
   assert.match(await guest.textContent("#sudokuGames .sdk-game"), /Start together/);
   await guest.locator("#sudokuGames .sdk-join").click();
+  await guest.click("#sudokuTogether");
   for (const p of [host, guest]) {
     await p.waitForFunction(() => document.querySelectorAll("#sudokuWait [data-player]").length === 2);
     assert.equal(await p.locator("#sudokuWait [data-ready='yes']").count(), 0);
@@ -141,6 +145,7 @@ test("sudoku lobby: a series of five moves on by itself, scores add up, and a la
   const guest = await open("Gus");
   await listed(guest, "puzzle 2 of 5");
   await guest.locator("#sudokuGames .sdk-join").click();
+  await guest.click("#sudokuTogether");
   await guest.waitForSelector(".sdk-board[data-size='6']");
   await guest.waitForFunction(() => document.querySelector('.sdk-strip [data-player="Hana"] .sdk-points')?.textContent !== "0");
   assert.equal(await guest.textContent('.sdk-strip [data-player="Hana"] .sdk-points'), String(perPuzzle));
@@ -207,9 +212,10 @@ test("sudoku lobby: an empty room does not guess a puzzle; the earlier game show
   await guest.goto(`${site.origin}/sudoku?room=${code}`);
   await guest.fill("#sudokuName", "Ivo");
   await guest.click("#sudokuJoin");
+  await guest.click("#sudokuTogether");
   await guest.waitForSelector("#sudokuEmpty", { timeout: 15000 });
   assert.equal(await guest.locator(".sdk-board").count(), 0, "no 9x9 puzzle is made up for a room nobody is in");
-  assert.match(await guest.textContent("#sudokuEmpty"), /Nobody is in room/);
+  assert.match(await guest.textContent("#sudokuEmpty"), /no puzzle in this room/);
 
   // Hana comes back (her browser resumes the room): the guest's screen shows her 6x6 puzzle.
   await host.goto(site.origin + "/sudoku");
@@ -224,6 +230,7 @@ test("sudoku lobby: in an empty room you can set up a game of your own", { skip 
   await guest.goto(`${site.origin}/sudoku?room=NOBD`);
   await guest.fill("#sudokuName", "Ivo");
   await guest.click("#sudokuJoin");
+  await guest.click("#sudokuTogether");
   await guest.waitForSelector("#sudokuEmpty", { timeout: 15000 });
   await guest.click('#sudokuSize [data-value="6"]');
   await guest.click("#sudokuStartHere");
@@ -282,6 +289,7 @@ test("sudoku lobby: New game in a room offers the whole set-up again and replace
   await guest.goto(`${site.origin}/sudoku?room=${code}`);
   await guest.fill("#sudokuName", "Ivo");
   await guest.click("#sudokuJoin");
+  await guest.click("#sudokuTogether");
   await guest.waitForSelector(".sdk-board[data-size='9']", { timeout: 15000 });
 
   // The form shows the current set-up and has everything the lobby has.

@@ -69,6 +69,12 @@ const pick = async (p, size, difficulty, number) => {
   await p.click(`.sdk-puzzle[data-number="${number}"]`);
   await p.waitForSelector(`.sdk-board[data-size='${size}']`);
 };
+/** Creates a room and a game in it (a 9x9 one), and waits for the board. */
+const newRoom = async p => {
+  await p.click("#sudokuCreate");
+  await p.click("#sudokuTogether");
+  await p.click("#sudokuStartHere");
+};
 const digits = p => p.$$eval(".sdk-cell .sdk-digit", cells => cells.map(c => c.textContent).join(""));
 
 test("sudoku race: pick a puzzle, play against the clock, the time goes to the server, and again", { skip }, async () => {
@@ -144,11 +150,12 @@ test("sudoku race: pick a puzzle, play against the clock, the time goes to the s
 
 test("sudoku race: in a room one player races while the others play the shared board", { skip }, async () => {
   const host = await open("Hana");
-  await host.click("#sudokuCreate");
+  await newRoom(host);
   await host.waitForSelector(".sdk-board[data-size='9']");
   const guest = await open("Gus");
   await guest.waitForSelector("#sudokuGames .sdk-join:not([disabled])", { timeout: 15000 });
   await guest.click("#sudokuGames .sdk-join");
+  await guest.click("#sudokuTogether");
   await guest.waitForSelector(".sdk-board[data-size='9']");
   for (const p of [host, guest]) await p.waitForFunction(() => document.querySelectorAll(".sdk-strip li").length === 2);
   const coop = await host.getAttribute(".sdk-board", "data-round");
@@ -171,6 +178,8 @@ test("sudoku race: in a room one player races while the others play the shared b
   // Back to the shared board: the same puzzle, with what the others filled in, and the flag is gone.
   await host.click("#sudokuMenu");
   await host.click("#sudokuBackToRoom");
+  await host.waitForSelector("#sudokuRoomHome");
+  await host.click("#sudokuTogether");
   await host.waitForSelector(".sdk-board[data-size='9']");
   assert.equal(await host.getAttribute(".sdk-board", "data-round"), coop);
   assert.equal(await digits(host), await digits(guest), "the shared board went on");
@@ -230,16 +239,18 @@ test("sudoku race: in a room the times of the room's players are ranked among th
   // Somebody outside the room has a very fast time on this puzzle.
   server.set("6-easy-05", new Map([["zzzzzzzz-0000", { name: "Zed", ms: 0, mistakes: 0, score: 0 }]]));
   const host = await open("Hana");
-  await host.click("#sudokuCreate");
+  await newRoom(host);
   await host.waitForSelector(".sdk-board[data-size='9']");
   const guest = await open("Gus");
   await guest.waitForSelector("#sudokuGames .sdk-join:not([disabled])", { timeout: 15000 });
   await guest.click("#sudokuGames .sdk-join");
+  await guest.click("#sudokuTogether");
   await guest.waitForSelector(".sdk-board[data-size='9']");
   // A third player stays on the shared board and sees the others race.
   const watcher = await open("Cy");
   await watcher.waitForSelector("#sudokuGames .sdk-join:not([disabled])", { timeout: 15000 });
   await watcher.click("#sudokuGames .sdk-join");
+  await watcher.click("#sudokuTogether");
   await watcher.waitForSelector(".sdk-board[data-size='9']");
   for (const p of [host, guest, watcher]) await p.waitForFunction(() => document.querySelectorAll(".sdk-strip li").length === 3);
 
@@ -287,7 +298,7 @@ test("sudoku race: in a room the times of the room's players are ranked among th
 test("sudoku race: a shared link can bring the invited player into the room as well", { skip }, async () => {
   const host = await open("Hana");
   await host.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await host.click("#sudokuCreate");
+  await newRoom(host);
   await host.waitForSelector(".sdk-board[data-size='9']");
   const code = new URL(host.url()).searchParams.get("room");
   assert.ok(code);
@@ -323,11 +334,15 @@ test("sudoku race: a shared link can bring the invited player into the room as w
   assert.equal(new URL(guest.url()).searchParams.get("race"), null);
   await host.click("#sudokuMenu");
   await host.click("#sudokuBackToRoom");
+  await host.waitForSelector("#sudokuRoomHome");
+  await host.click("#sudokuTogether");
   await host.waitForSelector(".sdk-board[data-size='9']");
   await host.waitForFunction(() => document.querySelector('.sdk-strip li[data-player="Gus"] .sdk-racing')?.textContent.includes("#4"));
   // And back to the shared board of the room.
   await guest.click("#sudokuMenu");
   await guest.click("#sudokuBackToRoom");
+  await guest.waitForSelector("#sudokuRoomHome");
+  await guest.click("#sudokuTogether");
   await guest.waitForSelector(".sdk-board[data-size='9']");
   assert.equal(await guest.getAttribute(".sdk-board", "data-round"), await host.getAttribute(".sdk-board", "data-round"), "the same shared board");
   for (const p of [host, guest]) await p.context().close();
@@ -363,12 +378,13 @@ test("sudoku race: the race page can be shared too, and its link opens the choic
 
 test("sudoku race: the online badge lists who is here and which puzzles are being raced", { skip }, async () => {
   const host = await open("Hana");
-  await host.click("#sudokuCreate");
+  await newRoom(host);
   await host.waitForSelector(".sdk-board[data-size='9']");
   const join = async name => {
     const p = await open(name);
     await p.waitForSelector("#sudokuGames .sdk-join:not([disabled])", { timeout: 15000 });
     await p.click("#sudokuGames .sdk-join");
+    await p.click("#sudokuTogether");
     await p.waitForSelector(".sdk-board[data-size='9']");
     return p;
   };
@@ -481,7 +497,7 @@ test("sudoku race: the clock pauses while the puzzle is out of sight, also over 
 
 test("sudoku race: leaving for the shared board of a room pauses the clock", { skip }, async () => {
   const host = await open("Hana");
-  await host.click("#sudokuCreate");
+  await newRoom(host);
   await host.waitForSelector(".sdk-board[data-size='9']");
   await host.click("#sudokuMenu");
   await host.click("#sudokuRace");
@@ -491,6 +507,8 @@ test("sudoku race: leaving for the shared board of a room pauses the clock", { s
   await host.waitForTimeout(1200);
   await host.click("#sudokuMenu");
   await host.click("#sudokuBackToRoom");
+  await host.waitForSelector("#sudokuRoomHome");
+  await host.click("#sudokuTogether");
   await host.waitForSelector(".sdk-board[data-size='9']");
   const away = await ms();
   await host.waitForTimeout(1500);

@@ -90,6 +90,8 @@ export interface SavedRace {
   snapshot?: Snapshot;
   /** When the clock of the puzzle started (moved on while the clock is paused). */
   startedAt?: number;
+  /** Was on the overview of puzzles while this puzzle was in progress (its clock waits). */
+  overview?: boolean;
   /** Set when the clock was paused (the player was away): the clock stays where it was until they are back. */
   pausedAt?: number;
   marks?: SavedMarks;
@@ -109,7 +111,7 @@ export function loadRace(now = Date.now()): SavedRace | undefined {
   const active = r.active === true;
   if (!puzzle || !snapshot || !started) return { active, savedAt: r.savedAt };
   const paused = isInt(r.pausedAt) && r.pausedAt >= started && r.pausedAt <= now + 60_000 ? r.pausedAt : undefined;
-  return { puzzle, snapshot, startedAt: started, ...(paused !== undefined ? { pausedAt: paused } : {}), marks: cleanMarks(r.marks), active, savedAt: r.savedAt };
+  return { puzzle, snapshot, startedAt: started, ...(paused !== undefined ? { pausedAt: paused } : {}), ...(r.overview === true ? { overview: true } : {}), marks: cleanMarks(r.marks), active, savedAt: r.savedAt };
 }
 
 export function saveRace(race: SavedRace): void {
@@ -118,4 +120,36 @@ export function saveRace(race: SavedRace): void {
 
 export function clearRace(): void {
   writeJson(RACE_KEY, null);
+}
+
+// --- The rooms this browser was in ------------------------------------------------------------
+
+export interface KnownRoom {
+  room: string;
+  /** When we were last there. */
+  at: number;
+}
+
+const ROOMS_KEY = "sudokuRooms";
+const ROOMS_MAX = 6;
+const ROOMS_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** The rooms joined earlier, the latest first, so that the lobby can offer them. */
+export function loadRooms(now = Date.now()): KnownRoom[] {
+  const list = readJson<unknown>(ROOMS_KEY, []);
+  if (!Array.isArray(list)) return [];
+  const rooms: KnownRoom[] = [];
+  for (const item of list) {
+    const r = item as Partial<KnownRoom> | null;
+    if (r && typeof r.room === "string" && /^[A-Z0-9]{1,8}$/.test(r.room) && isInt(r.at) && r.at <= now + 60_000 && now - r.at <= ROOMS_MAX_AGE_MS && !rooms.some(x => x.room === r.room)) rooms.push({ room: r.room, at: r.at });
+  }
+  return rooms.sort((a, b) => b.at - a.at).slice(0, ROOMS_MAX);
+}
+
+export function rememberRoom(room: string, now = Date.now()): void {
+  writeJson(ROOMS_KEY, [{ room, at: now }, ...loadRooms(now).filter(r => r.room !== room)].slice(0, ROOMS_MAX));
+}
+
+export function forgetRoom(room: string, now = Date.now()): void {
+  writeJson(ROOMS_KEY, loadRooms(now).filter(r => r.room !== room));
 }

@@ -12,15 +12,36 @@ game"). UI strings are English.
 ## What it is
 
 Everyone in a game fills the **same** grid at the same time. A game lives in a
-room, a short code in the URL (`/sudoku?room=ABCD`), so an invite is a link; the
-browser's back button leaves and re-joins the room like in Tandem Ruimteschip.
-When the grid is full the highest score wins.
+room, a short code in the URL (`/sudoku?room=ABCD`), so an invite is a link. When the
+grid is full the highest score wins. Next to that a room offers **races** (below).
+
+### Screens and navigation
+
+There are five screens, and each one is a browser history entry (`updated()` in
+`sudoku-game.ts` pushes `{ sdk: <screen> }`, `onPopState` shows the screen of an entry), so the
+back button goes one screen back and forward goes on again:
+
+| Screen | What | Back button of the header |
+|---|---|---|
+| `lobby` | name (a profile button), your earlier rooms, open games, join by code, create a room, race | - |
+| `home` | the start page of a room: **Play together** or **Race the clock** (and invite / leave) | - (the browser's back leaves the room) |
+| `board` | the shared board (or the form to create the room's first puzzle, the waiting room, ...) | `Room` (to `home`) |
+| `overview` | the race overview of puzzles | `Room` (to `home`), or `Lobby` without a room |
+| `puzzle` | a race puzzle | `Puzzles` (to `overview`); the puzzle waits there with its clock paused, and the overview has a *Continue* bar |
+
+The room is in the address as long as you are in it. Entering a room (create, join by code, from the
+list or a link) shows its `home`, except that reloading a room goes back to where it was (`SavedSession`).
+*Play together* in a room without a puzzle shows the form to create one ("Create puzzle");
+with a puzzle it goes to the board. The name is hidden behind the profile button (open as long as
+there is no name). The rooms this browser joined (`sudokuRooms`, the latest six within 30 days) are
+listed in the lobby with Join and Forget buttons.
 
 ### Lobby and set-up
 
-`/sudoku` without a room is the **lobby**: your name, the list of **open games**
-(host, setup, players, state, a Join button) and a "Set up a game" form. A game is
-set up with:
+The **lobby** (`/sudoku` without a room) has a button to **create a room** (a room starts
+without a puzzle: `SudokuService.open`), the list of **open games**
+(host, setup, players, state, a Join button) and the form to join with a code. A puzzle is
+created in the room (the "Create puzzle" form of an empty room, or New game in its menu), with:
 
 | Choice | Options |
 |---|---|
@@ -32,7 +53,7 @@ set up with:
 The open games list is built from announcements: the leader of every running game
 broadcasts it (see Messages), so a game disappears when its last player leaves
 (or after 15 seconds of silence). The menu has a "New game…" button: it opens the
-same set-up form as the lobby (grid, start together or free, one puzzle or five,
+same set-up form (grid, start together or free, one puzzle or five,
 difficulty, rules), prefilled with the current set-up, and replaces the game for
 everybody in the room (`SudokuService.newGame`: a `sudoku.newgame` with `n + 1` and
 a new seed, then a `sudoku.phase` with a higher `epoch`; a game that starts together

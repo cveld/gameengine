@@ -4,6 +4,7 @@ const browserSuite = require("../../../../tests/helpers/browser-suite.cjs");
 const { test, assert, page, site, skip, finish } = browserSuite();
 // A room nobody is in shows "Nobody is here"; start a game there (a room with players syncs by itself).
 const enterRoom = async p => {
+  await p.click("#sudokuTogether");
   await p.waitForSelector(".sdk-board, #sudokuStartHere", { timeout: 15000 });
   if (await p.$("#sudokuStartHere")) await p.click("#sudokuStartHere");
   await p.waitForSelector(".sdk-board", { timeout: 15000 });
@@ -84,6 +85,7 @@ test("sudoku: players share a puzzle, claim cells, lose points on mistakes and l
   await c.waitForSelector("#sudokuRoom");
   await a.waitForSelector('[data-player="Cy"]', { state: "detached" });
   await c.goBack();
+  await c.click("#sudokuTogether");
   await c.waitForSelector(".sdk-board");
   for (const p of [a, b, c, other]) await p.context().close();
 });

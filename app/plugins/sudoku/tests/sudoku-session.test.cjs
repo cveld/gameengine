@@ -42,6 +42,22 @@ test("a saved session is restored as it was saved", () => {
   assert.equal(session.loadSession(NOW), undefined);
 });
 
+test("the rooms joined earlier are remembered, latest first, and forgotten", () => {
+  store.clear();
+  assert.deepEqual(session.loadRooms(NOW), []);
+  session.rememberRoom("AAAA", NOW - 3000);
+  session.rememberRoom("BBBB", NOW - 2000);
+  session.rememberRoom("AAAA", NOW - 1000);
+  assert.deepEqual(session.loadRooms(NOW).map(r => r.room), ["AAAA", "BBBB"]);
+  session.forgetRoom("AAAA", NOW);
+  assert.deepEqual(session.loadRooms(NOW).map(r => r.room), ["BBBB"]);
+  assert.deepEqual(session.loadRooms(NOW + 40 * 24 * 3600_000), [], "a room not visited for a month is dropped");
+  for (let i = 0; i < 9; i++) session.rememberRoom(`R${i}`, NOW - 100 + i);
+  assert.equal(session.loadRooms(NOW).length, 6, "the list is short");
+  store.set("sudokuRooms", JSON.stringify([{ room: "<b>", at: NOW }, { room: "OK", at: NOW }, 5]));
+  assert.deepEqual(session.loadRooms(NOW).map(r => r.room), ["OK"]);
+});
+
 test("the race in progress is saved and validated", () => {
   store.clear();
   assert.equal(session.loadRace(NOW), undefined);
@@ -50,6 +66,8 @@ test("the race in progress is saved and validated", () => {
   session.saveRace(saved);
   assert.deepEqual(session.loadRace(NOW), saved);
   // A paused clock keeps where it stopped.
+  session.saveRace({ ...saved, overview: true });
+  assert.equal(session.loadRace(NOW).overview, true);
   session.saveRace({ ...saved, pausedAt: NOW - 30_000 });
   assert.equal(session.loadRace(NOW).pausedAt, NOW - 30_000);
   session.saveRace({ ...saved, pausedAt: NOW - 120_000 });
