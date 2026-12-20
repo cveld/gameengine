@@ -522,4 +522,43 @@ test("sudoku race: leaving for the shared board of a room pauses the clock", { s
   await host.context().close();
 });
 
+test("sudoku race: the player list and the room's result list follow the others in real time", { skip }, async () => {
+  const host = await open("Hana");
+  await newRoom(host);
+  await host.waitForSelector(".sdk-board[data-size='9']");
+  const guest = await open("Gus");
+  await guest.waitForSelector("#sudokuGames .sdk-join:not([disabled])", { timeout: 15000 });
+  await guest.click("#sudokuGames .sdk-join");
+  await guest.click("#sudokuTogether");
+  await guest.waitForSelector(".sdk-board[data-size='9']");
+  for (const p of [host, guest]) {
+    await p.click("#sudokuMenu");
+    await p.click("#sudokuRace");
+    await p.waitForSelector("#sudokuPicker");
+    await pick(p, 6, "easy", 9);
+  }
+  // The list of players stays open and follows the other: first a cell filled, then the result.
+  await host.click("#sudokuOnline");
+  await host.waitForSelector('#sudokuWho li[data-who="Gus"]');
+  await guest.evaluate(() => {
+    const game = document.querySelector("sudoku-game"), r = game.sudoku.round;
+    const cell = [...Array(r.cells).keys()].find(c => !r.isLocked(c));
+    game.sudoku.fill(cell, r.puzzle.solution[cell]);
+  });
+  await host.waitForFunction(() => /[1-9]\d?%/.test(document.querySelector('#sudokuWho li[data-who="Gus"]')?.textContent ?? ""), null, { timeout: 5000 });
+  await host.click("#sudokuPlayers .btn-outline-secondary.w-100");
+  await solve(host);
+  await host.waitForSelector("#sudokuRoomRank");
+  // The server is slow to take the guest's time, but the result list of the room shows it at once.
+  postDelay = 4000;
+  await host.click("#sudokuOnline");
+  await solve(guest);
+  await host.waitForFunction(() => /done in/.test(document.querySelector('#sudokuWho li[data-who="Gus"]')?.textContent ?? ""), null, { timeout: 3000 });
+  await host.click("#sudokuPlayers .btn-outline-secondary.w-100");
+  await host.waitForSelector('#sudokuRaceBoard li[data-done-player="Gus"]', { timeout: 2000 });
+  assert.ok((await host.textContent("#sudokuRoomRank")).includes("of 2 in the room"));
+  postDelay = 0;
+  for (const p of [host, guest]) await p.context().close();
+});
+
 finish();

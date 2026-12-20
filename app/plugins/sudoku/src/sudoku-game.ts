@@ -226,6 +226,18 @@ export class SudokuGame extends PageElement {
     this.track(() => this.lobby.stop());
     this.watch(signalr().state);
     this.track(this.roomGame.version.subscribe(() => this.save()));
+    // Somebody of the room finished a race puzzle: the server's list follows (a moment later, it has to know it first).
+    let finished = "";
+    this.track(this.roomGame.version.subscribe(() => {
+      const now = this.onlinePlayers().filter(p => p.racing && p.race?.ms !== undefined).map(p => `${p.clientId}:${p.race!.puzzle}:${p.race!.ms}:${p.race!.mistakes}`).join(",");
+      if (now === finished) return;
+      finished = now;
+      if (!this.racing) return;
+      for (const delay of [1500, 5000]) window.setTimeout(() => this.refreshTimes(), delay);
+    }));
+    // And now and then, while the times are on the screen.
+    const refreshing = window.setInterval(() => this.refreshTimes(), 10000);
+    this.track(() => window.clearInterval(refreshing));
     this.track(this.raceGame.version.subscribe(() => {
       this.saveRaceState();
       this.announceRace();
@@ -979,6 +991,13 @@ export class SudokuGame extends PageElement {
     this.roomHome = true;
   }
 
+  /** Fetches the times on the screen again: the puzzle that was just solved, or the overview. */
+  private refreshTimes() {
+    if (!this.racing || document.hidden) return;
+    if (this.onOverview) this.loadSummary(true);
+    else if (this.raceGame.result) void this.raceGame.loadBoard();
+  }
+
   /** The best times of the set on show (and our own), from the server. */
   private loadSummary(quiet = false) {
     const [size, difficulty] = [this.setSize, this.setDifficulty];
@@ -1659,12 +1678,41 @@ export class SudokuGame extends PageElement {
     return html`<div class="sdk-solved" role="status" id="sudokuBanner">Solved${r ? html` in <strong>${formatTime(r.ms)}</strong>${r.mistakes ? ` + ${r.mistakes} × ${RACE_PENALTY_MS / 1000} s` : ""}` : nothing}${this.raceGame.improved ? " · new best!" : ""}</div>`;
   }
 
+  /**
+   * The ranking of the room on the puzzle we raced: the server's, with the results the others of the room
+   * announced (and our own) added at once, so that it does not wait for the server to know them.
+   */
+  private roomBoard(board: Board | undefined): Pick<Board, "rows" | "count" | "rank"> | undefined {
+    if (!this.joined) return undefined;
+    const g = this.raceGame, ref = g.puzzle, rg = this.roomGame;
+    const rows = [...(board?.room?.rows ?? [])];
+    if (ref) {
+      const pid = puzzleId(ref);
+      const add = (name: string, entry: { ms: number; mistakes: number }, mine: boolean) => {
+        const score = raceScore(entry), at = rows.findIndex(row => (mine ? row.mine : row.name === name && !row.mine));
+        if (at >= 0) {
+          if (score < rows[at].score) rows[at] = { ...rows[at], ...entry, score };
+        } else rows.push({ name, ...entry, score, ...(mine ? { mine: true } : {}) });
+      };
+      if (g.result) add(g.name || "You", g.result, true);
+      for (const p of this.onlinePlayers()) {
+        const r = p.race;
+        if (p.clientId === rg.clientId || !p.racing || r?.puzzle !== pid || r.ms === undefined || r.mistakes === undefined) continue;
+        add(p.name, { ms: r.ms, mistakes: r.mistakes }, false);
+      }
+    }
+    if (!rows.length) return board?.room;
+    rows.sort((a, b) => a.score - b.score || a.ms - b.ms);
+    const at = rows.findIndex(row => row.mine);
+    return { rows, count: rows.length, ...(at >= 0 ? { rank: at + 1 } : {}) };
+  }
+
   /** In place of the controls once the puzzle is solved: the result, the best times and what to do next. */
   private raceDonePanel() {
     const g = this.raceGame, r = g.result;
     const board = g.board;
     // In a room the ranking is the room's; the overall place is mentioned next to it.
-    const room = this.joined ? board?.room : undefined;
+    const room = this.roomBoard(board);
     let rows = (room ?? board)?.rows.map((row, i) => ({ row, rank: i + 1 })) ?? [];
     // Our own result is on the list at once; the others follow when the server has answered.
     if (!board && r) rows = [{ row: { name: g.name || "You", mine: true, ms: r.ms, mistakes: r.mistakes, score: raceScore(r) }, rank: 1 }];
@@ -1707,10 +1755,10 @@ export class SudokuGame extends PageElement {
             <button class="btn btn-sm btn-outline-secondary ms-auto" aria-label="Close" @click=${() => this.menu?.close()}><i class="bi bi-x-lg"></i></button>
           </div>
           <p class="small text-muted mb-2">Your time plus ${RACE_PENALTY_MS / 1000} seconds for every mistake counts. Everybody races the same puzzle.</p>
-          ${this.joined && g.board?.room ? html`
+          ${this.roomBoard(g.board) ? html`
             <h3 class="h6">In room ${this.roomCode}</h3>
-            <div class="mb-3" id="sudokuRaceRoomMenu">${this.boardList(g.board.room, 10, false)}</div>` : nothing}
-          <h3 class="h6">${this.joined && g.board?.room ? "Everybody" : "Best times"}</h3>
+            <div class="mb-3" id="sudokuRaceRoomMenu">${this.boardList(this.roomBoard(g.board), 10, false)}</div>` : nothing}
+          <h3 class="h6">${this.roomBoard(g.board) ? "Everybody" : "Best times"}</h3>
           <div class="mb-3" id="sudokuRaceBoardMenu">${this.boardList(g.board, 10, g.loading)}</div>
           ${this.hintsBlock(round)}
           ${ref ? this.shareRoomBox() : nothing}
