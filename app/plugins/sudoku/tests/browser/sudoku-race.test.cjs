@@ -11,9 +11,13 @@ const posts = [];
 const PENALTY = 30000;
 const ranked = puzzle => [...(server.get(puzzle) ?? new Map()).entries()].map(([id, e]) => ({ id, ...e })).sort((a, b) => a.score - b.score || a.ms - b.ms);
 const view = (e, player) => ({ name: e.name, ms: e.ms, mistakes: e.mistakes, score: e.score, ...(e.id === player ? { mine: true } : {}) });
-const board = (puzzle, player) => {
+const board = (puzzle, player, players) => {
   const rows = ranked(puzzle), at = rows.findIndex(r => r.id === player);
-  return { puzzle, count: rows.length, rows: rows.slice(0, 20).map(r => view(r, player)), ...(at >= 0 ? { rank: at + 1 } : {}) };
+  const members = players && rows.filter(r => players.includes(r.id)), roomAt = members ? members.findIndex(r => r.id === player) : -1;
+  return {
+    puzzle, count: rows.length, rows: rows.slice(0, 20).map(r => view(r, player)), ...(at >= 0 ? { rank: at + 1 } : {}),
+    ...(members ? { room: { count: members.length, rows: members.map(r => view(r, player)), ...(roomAt >= 0 ? { rank: roomAt + 1 } : {}) } } : {})
+  };
 };
 /** Answers the race times calls of one page from `server`. */
 const mockApi = p => p.route(`${API}**`, async route => {
@@ -21,7 +25,7 @@ const mockApi = p => p.route(`${API}**`, async route => {
   const headers = { "access-control-allow-origin": "*", "content-type": "application/json" };
   if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
   const player = url.searchParams.get("player");
-  if (req.method() === "GET" && url.searchParams.get("puzzle")) return route.fulfill({ headers, body: JSON.stringify(board(url.searchParams.get("puzzle"), player)) });
+  if (req.method() === "GET" && url.searchParams.get("puzzle")) return route.fulfill({ headers, body: JSON.stringify(board(url.searchParams.get("puzzle"), player, url.searchParams.get("players")?.split(","))) });
   if (req.method() === "GET") {
     const category = url.searchParams.get("category");
     const numbers = Array.from({ length: 12 }, (_, i) => {
@@ -217,6 +221,52 @@ test("sudoku race: a shared link opens straight into that puzzle, and the puzzle
   await ann.waitForFunction(() => document.querySelector("#sudokuBoardShare")?.textContent.includes("copied"));
   assert.equal(new URL(await ann.evaluate(() => navigator.clipboard.readText())).searchParams.get("race"), "6-medium-02");
   await ann.context().close();
+});
+
+test("sudoku race: in a room the times of the room's players are ranked among themselves", { skip }, async () => {
+  // Somebody outside the room has a very fast time on this puzzle.
+  server.set("6-easy-05", new Map([["zzzzzzzz-0000", { name: "Zed", ms: 0, mistakes: 0, score: 0 }]]));
+  const host = await open("Hana");
+  await host.click("#sudokuCreate");
+  await host.waitForSelector(".sdk-board[data-size='9']");
+  const guest = await open("Gus");
+  await guest.waitForSelector("#sudokuGames .sdk-join:not([disabled])", { timeout: 15000 });
+  await guest.click("#sudokuGames .sdk-join");
+  await guest.waitForSelector(".sdk-board[data-size='9']");
+  // A third player stays on the shared board and sees the others race.
+  const watcher = await open("Cy");
+  await watcher.waitForSelector("#sudokuGames .sdk-join:not([disabled])", { timeout: 15000 });
+  await watcher.click("#sudokuGames .sdk-join");
+  await watcher.waitForSelector(".sdk-board[data-size='9']");
+  for (const p of [host, guest, watcher]) await p.waitForFunction(() => document.querySelectorAll(".sdk-strip li").length === 3);
+
+  for (const p of [host, guest]) {
+    await p.click("#sudokuMenu");
+    await p.click("#sudokuRace");
+    await p.waitForSelector("#sudokuPicker");
+    await pick(p, 6, "easy", 5);
+  }
+  // The others in the room see who races which puzzle.
+  await watcher.waitForFunction(() => document.querySelector('.sdk-strip li[data-player="Gus"] .sdk-racing')?.textContent.includes("#5"));
+  assert.ok((await watcher.getAttribute('.sdk-strip li[data-player="Gus"] .sdk-racing', "title")).includes("6×6 Easy #5"));
+
+  await solve(host);
+  await host.waitForSelector("#sudokuRoomRank");
+  assert.ok((await host.textContent("#sudokuRoomRank")).includes("number 1 of 1 in the room"));
+  const overall = await host.textContent("#sudokuRank");
+  assert.ok(overall.includes("number 2 of 2 overall"), `Zed is ahead overall: ${overall}`);
+  assert.equal(await host.locator("#sudokuRaceBoard li").count(), 1, "the list is the room's");
+
+  await guest.waitForTimeout(1200);
+  await solve(guest);
+  await guest.waitForSelector("#sudokuRoomRank");
+  assert.ok((await guest.textContent("#sudokuRoomRank")).includes("number 2 of 2 in the room"));
+  assert.ok((await guest.textContent("#sudokuRank")).includes("number 3 of 3 overall"));
+  await guest.click("#sudokuMenu");
+  await guest.waitForFunction(() => document.querySelectorAll("#sudokuRaceRoomMenu li").length === 2);
+  assert.deepEqual(await guest.$$eval("#sudokuRaceRoomMenu li .sdk-name", n => n.map(x => x.textContent.trim())), ["Hana", "Gus (you)"]);
+  assert.equal(await guest.locator("#sudokuRaceBoardMenu li").count(), 3, "and everybody below it");
+  for (const p of [host, guest, watcher]) await p.context().close();
 });
 
 finish();

@@ -31,6 +31,13 @@ export const isCategory = (value: unknown): value is string => typeof value === 
 
 export const isPlayerId = (id: unknown): id is string => typeof id === 'string' && PLAYER.test(id);
 
+/** The player ids of a room ("a,b,c"): valid ones only, without doubles, at most 32. */
+export function parsePlayers(value: string | null | undefined): string[] | undefined {
+    if (!value) return undefined;
+    const ids = [...new Set(value.split(',').filter(isPlayerId))].slice(0, 32);
+    return ids.length ? ids : undefined;
+}
+
 export const score = (ms: number, mistakes: number): number => ms + mistakes * PENALTY_MS;
 
 /** A cleaned result, or the reason it is refused. */

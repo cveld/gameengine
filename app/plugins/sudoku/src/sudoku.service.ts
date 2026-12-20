@@ -70,6 +70,9 @@ export class SudokuService {
   ready = false;
   /** This player is busy with a race instead of the shared board (the room is told). */
   racing = false;
+  /** The puzzle of that race (`puzzleId`), and our id on the race times server (set by the page). */
+  racePuzzle?: string;
+  racerId?: string;
   results: Results = {};
   /**
    * The puzzle number from which points count: "Reset scores" and a new game that starts from zero raise
@@ -224,6 +227,7 @@ export class SudokuService {
     this.epoch = 0;
     this.ready = restore?.ready ?? false;
     this.racing = false;
+    this.racePuzzle = undefined;
     this.results = {};
     this.scoresFrom = restore?.scoresFrom ?? 0;
     this.endsAt = undefined;
@@ -233,7 +237,7 @@ export class SudokuService {
     this.online.clear();
     this.cursors.clear();
     for (const player of restore?.players ?? []) this.players.set(player.clientId, player);
-    this.players.set(this.clientId, { clientId: this.clientId, name: this.name, joinedAt: this.joinedAt, ready: this.ready, racing: this.racing });
+    this.players.set(this.clientId, { clientId: this.clientId, name: this.name, joinedAt: this.joinedAt, ready: this.ready, racing: this.racing, racePuzzle: this.racePuzzle, racerId: this.racerId });
     if (restore) {
       // Back in the game after a page change: continue where we left. Other
       // players' newer state (or a newer puzzle) replaces this when they answer.
@@ -289,11 +293,13 @@ export class SudokuService {
   // --- Playing ------------------------------------------------------------------
 
   /** Tells the room that this player went to a race (or came back to the shared board). */
-  setRacing(racing: boolean): void {
-    if (this.racing === racing) return;
+  setRacing(racing: boolean, puzzle?: string): void {
+    const racePuzzle = racing ? puzzle : undefined;
+    if (this.racing === racing && this.racePuzzle === racePuzzle) return;
     this.racing = racing;
+    this.racePuzzle = racePuzzle;
     const me = this.players.get(this.clientId);
-    if (me) me.racing = racing;
+    if (me) Object.assign(me, { racing, racePuzzle });
     if (this.room) this.announce();
     this.changed();
   }
@@ -411,7 +417,7 @@ export class SudokuService {
     this.lastHeartbeat = Date.now();
     const round = this.round ? { n: this.round.n, seed: this.round.seed } : undefined;
     this.send<AnnouncePayload>(SudokuOps.announce, {
-      clientId: this.clientId, name: this.name, joinedAt: this.joinedAt, ready: this.ready, racing: this.racing, round, epoch: this.epoch
+      clientId: this.clientId, name: this.name, joinedAt: this.joinedAt, ready: this.ready, racing: this.racing, racePuzzle: this.racePuzzle, racerId: this.racerId, round, epoch: this.epoch
     });
   }
 
@@ -430,7 +436,7 @@ export class SudokuService {
 
   private touch(player: SudokuPlayer) {
     const known = this.players.get(player.clientId);
-    if (!known || known.name !== player.name || known.joinedAt !== player.joinedAt || known.ready !== player.ready || known.racing !== player.racing) this.players.set(player.clientId, player);
+    if (!known || known.name !== player.name || known.joinedAt !== player.joinedAt || known.ready !== player.ready || known.racing !== player.racing || known.racePuzzle !== player.racePuzzle || known.racerId !== player.racerId) this.players.set(player.clientId, player);
     this.lastSeen.set(player.clientId, Date.now());
     this.online.add(player.clientId);
   }

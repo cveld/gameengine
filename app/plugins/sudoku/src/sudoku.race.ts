@@ -71,6 +71,8 @@ export interface Board {
   count: number;
   /** Our own place on the board, when we have a time. */
   rank?: number;
+  /** The same for the players of our room only (when asked for, and the server knows how). */
+  room?: { rows: BoardRow[]; count: number; rank?: number };
 }
 
 /** The best result and the number of players of every puzzle of a set. */

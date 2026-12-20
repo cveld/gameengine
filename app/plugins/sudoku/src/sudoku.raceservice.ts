@@ -21,6 +21,8 @@ export class RaceService extends SudokuService {
   /** Our time could not be sent to the server (it is kept and sent later). */
   unsent = false;
   loading = false;
+  /** The ids (on the race times server) of the players of the room we are in; the board then also ranks the room. */
+  roomPlayers: () => string[] = () => [];
   private startedAt?: number;
   /** Every attempt is a new round, so that the previous one is replaced. */
   private attempt = 0;
@@ -90,7 +92,7 @@ export class RaceService extends SudokuService {
     if (!ref) return;
     this.loading = true;
     this.changed();
-    const board = await fetchBoard(puzzleId(ref));
+    const board = await fetchBoard(puzzleId(ref), this.roomPlayers());
     this.loading = false;
     if (this.puzzle === ref && board) this.board = board;
     this.changed();
@@ -117,7 +119,9 @@ export class RaceService extends SudokuService {
     if (this.puzzle !== ref) return;
     this.unsent = !sent;
     this.improved = sent?.improved;
-    this.board = sent ?? (await fetchBoard(puzzleId(ref))) ?? this.board;
+    // The answer to the post is the overall board; the room's ranking needs a second call.
+    const players = this.roomPlayers();
+    this.board = (players.length ? await fetchBoard(puzzleId(ref), players) : undefined) ?? sent ?? (await fetchBoard(puzzleId(ref))) ?? this.board;
     this.changed();
   }
 }

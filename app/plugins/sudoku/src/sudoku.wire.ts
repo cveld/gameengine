@@ -1,6 +1,7 @@
 // Wire types and input validation for Multiplayer Sudoku. Everything that
 // arrives from another client (or from localStorage) goes through these
 // cleaners before it is used.
+import { parsePuzzleId } from "./sudoku.race";
 import { CELLS, isDifficulty, isRuleMode, isSize, type RoundId, type Snapshot } from "./sudoku.logic";
 import {
   isPhase, isSeriesLength, isStartMode, type Phase, type Results, type RoundSpec
@@ -16,6 +17,10 @@ export interface SudokuPlayer {
   ready?: boolean;
   /** Busy with a race (see sudoku.race.ts): present in the room, but away from the shared board. Only the player itself changes it. */
   racing?: boolean;
+  /** The puzzle of the race (an identifier of sudoku.race.ts), while racing. */
+  racePuzzle?: string;
+  /** Who this player is on the race times server, so that the room can be ranked on the times of its players. */
+  racerId?: string;
 }
 
 export interface AnnouncePayload extends SudokuPlayer {
@@ -75,7 +80,12 @@ export const isId = (v: unknown): v is string => typeof v === "string" && v.leng
 export function cleanPlayer(value: unknown): SudokuPlayer | undefined {
   const p = value as Partial<SudokuPlayer> | undefined;
   if (!p || !isId(p.clientId) || typeof p.name !== "string" || !isInt(p.joinedAt)) return undefined;
-  return { clientId: p.clientId, name: p.name.trim().substring(0, MAX_NAME_LENGTH) || "Player", joinedAt: p.joinedAt, ready: p.ready === true, racing: p.racing === true };
+  const racing = p.racing === true;
+  return {
+    clientId: p.clientId, name: p.name.trim().substring(0, MAX_NAME_LENGTH) || "Player", joinedAt: p.joinedAt, ready: p.ready === true, racing,
+    ...(racing && typeof p.racePuzzle === "string" && parsePuzzleId(p.racePuzzle) ? { racePuzzle: p.racePuzzle } : {}),
+    ...(typeof p.racerId === "string" && /^[A-Za-z0-9-]{8,40}$/.test(p.racerId) ? { racerId: p.racerId } : {})
+  };
 }
 
 export function cleanRoundId(value: unknown): RoundId | undefined {

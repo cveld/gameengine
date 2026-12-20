@@ -1,7 +1,7 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from '@azure/functions';
 import { TableClient } from '@azure/data-tables';
 import { DefaultAzureCredential } from '@azure/identity';
-import { improves, isCategory, isPlayerId, isPuzzleId, PUZZLES_PER_SET, rank, score, validate, type Stored } from '../racetimes-logic';
+import { improves, isCategory, isPlayerId, isPuzzleId, parsePlayers, PUZZLES_PER_SET, rank, score, validate, type Stored } from '../racetimes-logic';
 
 // The best time of every player for every puzzle of the Sudoku races (see app/plugins/sudoku/README.md).
 // Table: PartitionKey = puzzle ("9-easy-03"), RowKey = player id. A player has one row per puzzle: their best.
@@ -65,10 +65,14 @@ async function partition(client: TableClient, puzzle: string): Promise<TimeEntit
 
 const view = (e: Stored, mine: boolean) => ({ name: e.name, ms: e.ms, mistakes: e.mistakes, score: e.score, ...(mine ? { mine: true } : {}) });
 
-async function board(client: TableClient, puzzle: string, player?: string) {
+async function board(client: TableClient, puzzle: string, player?: string, players?: string[]) {
     const rows = rank(await partition(client, puzzle));
     const place = player ? rows.findIndex(r => r.playerId === player) : -1;
+    // The same ranking among the players of a room only.
+    const members = players ? rows.filter(r => players.includes(r.playerId)) : undefined;
+    const roomPlace = members && player ? members.findIndex(r => r.playerId === player) : -1;
     return {
+        ...(members ? { room: { count: members.length, rows: members.slice(0, BOARD_SIZE).map(r => view(r, r.playerId === player)), ...(roomPlace >= 0 ? { rank: roomPlace + 1 } : {}) } } : {}),
         puzzle,
         count: rows.length,
         rows: rows.slice(0, BOARD_SIZE).map(r => view(r, r.playerId === player)),
@@ -88,7 +92,7 @@ export async function racetimes(request: HttpRequest, context: InvocationContext
             const category = request.query.get('category');
             const player = request.query.get('player') ?? undefined;
             if (player !== undefined && !isPlayerId(player)) return json(400, { error: 'Invalid player.' }, headers);
-            if (isPuzzleId(puzzle)) return json(200, await board(client, puzzle, player), headers);
+            if (isPuzzleId(puzzle)) return json(200, await board(client, puzzle, player, parsePlayers(request.query.get('players'))), headers);
             if (isCategory(category)) {
                 // The best time and the number of players of every puzzle in the set, and our own times.
                 const numbers = await Promise.all(Array.from({ length: PUZZLES_PER_SET }, async (_, i) => {

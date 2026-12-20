@@ -98,6 +98,19 @@ test("a time is sent to the server; when that fails it is kept and sent later", 
   delete global.fetch;
 });
 
+test("a racing player says which puzzle and who they are on the server, and it is validated", () => {
+  const wire = load(src("sudoku.wire.ts"));
+  const p = { clientId: "a", name: "Ann", joinedAt: 1, racing: true, racePuzzle: "6-easy-05", racerId: "11111111-2222" };
+  assert.deepEqual(wire.cleanPlayer(p), { ...p, ready: false });
+  assert.equal(wire.cleanPlayer({ ...p, racePuzzle: "6-easy-99" }).racePuzzle, undefined);
+  assert.equal(wire.cleanPlayer({ ...p, racing: false }).racePuzzle, undefined, "no puzzle without racing");
+  assert.equal(wire.cleanPlayer({ ...p, racerId: "x y" }).racerId, undefined);
+  assert.deepEqual(api.parsePlayers("11111111-2222,bad id,11111111-2222,33333333-4444"), ["11111111-2222", "33333333-4444"]);
+  assert.equal(api.parsePlayers("nope"), undefined);
+  assert.equal(api.parsePlayers(undefined), undefined);
+  assert.equal(api.parsePlayers(Array.from({ length: 40 }, (_, i) => `player-${String(i).padStart(4, "0")}`).join(",")).length, 32, "at most a room's worth");
+});
+
 test("the server only accepts plausible results and ranks them", () => {
   const ok = { puzzle: "9-easy-03", playerId: "11111111-2222", name: "  Ann <b> ", ms: 95_000, mistakes: 1 };
   assert.deepEqual(api.validate(ok), { result: { ...ok, name: "Ann b" } });

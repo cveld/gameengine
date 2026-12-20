@@ -78,8 +78,8 @@ async function call<T>(url: string, init?: RequestInit): Promise<T | undefined> 
 
 const query = (params: Record<string, string>) => `${RACE_API}?${new URLSearchParams({ ...params, player: playerId() })}`;
 
-/** The best times of one puzzle (undefined when the server cannot be reached). */
-export const fetchBoard = (puzzle: string) => call<Board>(query({ puzzle }));
+/** The best times of one puzzle (undefined when the server cannot be reached); with `players` also the ranking among them. */
+export const fetchBoard = (puzzle: string, players: string[] = []) => call<Board>(query(players.length ? { puzzle, players: players.join(",") } : { puzzle }));
 
 /** The best time and number of players of every puzzle in a set, and our own times (`own`). */
 export const fetchSummary = (size: number, difficulty: string) =>
