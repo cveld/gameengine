@@ -176,4 +176,47 @@ test("sudoku race: in a room one player races while the others play the shared b
   for (const p of [host, guest]) await p.context().close();
 });
 
+test("sudoku race: a shared link opens straight into that puzzle, and the puzzle can be shared", { skip }, async () => {
+  const link = "6-medium-07";
+  // Without a name the invitation waits for one.
+  const ann = await page({ viewport: { width: 400, height: 800 } });
+  await mockApi(ann);
+  await ann.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await ann.goto(`${site.origin}/sudoku?race=${link}`);
+  await ann.waitForSelector("#sudokuInvite");
+  assert.ok((await ann.textContent("#sudokuInvite")).includes("6×6 Medium #7"));
+  assert.equal(await ann.isDisabled("#sudokuInviteStart"), true, "a name is needed");
+  await ann.fill("#sudokuName", "Ann");
+  await ann.click("#sudokuInviteStart");
+  await ann.waitForSelector(".sdk-board[data-size='6']");
+  assert.ok((await ann.textContent("#sudokuRaceChip")).includes("Medium #7"));
+  assert.ok(!new URL(ann.url()).searchParams.has("race"), "the link is taken out of the address");
+
+  // The menu shares a link to this puzzle.
+  await ann.click("#sudokuMenu");
+  await ann.click("#sudokuRaceShare");
+  await ann.waitForFunction(() => document.querySelector("#sudokuRaceShare")?.textContent.includes("copied"));
+  const copied = await ann.evaluate(() => navigator.clipboard.readText());
+  assert.equal(new URL(copied).searchParams.get("race"), link);
+  assert.equal(new URL(copied).pathname, "/sudoku");
+  await ann.click("button[aria-label='Close']");
+
+  // Somebody who has played here before (so the name is known) goes straight to the puzzle.
+  const before = await ann.getAttribute(".sdk-board", "data-round");
+  await ann.goto(`${site.origin}/sudoku?race=${link}`);
+  await ann.waitForSelector(".sdk-board[data-size='6']");
+  assert.equal(await ann.getAttribute(".sdk-board", "data-round"), before, "the puzzle in progress goes on");
+  assert.equal(await ann.locator("#sudokuInvite").count(), 0);
+  // The best times of a puzzle can be shared too.
+  ann.once("dialog", d => d.accept());
+  await ann.click("#sudokuMenu");
+  await ann.click("#sudokuRacePickMenu");
+  await ann.waitForSelector("#sudokuPicker");
+  await ann.click('[data-board="2"]');
+  await ann.click("#sudokuBoardShare");
+  await ann.waitForFunction(() => document.querySelector("#sudokuBoardShare")?.textContent.includes("copied"));
+  assert.equal(new URL(await ann.evaluate(() => navigator.clipboard.readText())).searchParams.get("race"), "6-medium-02");
+  await ann.context().close();
+});
+
 finish();

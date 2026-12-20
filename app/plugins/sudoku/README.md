@@ -88,6 +88,13 @@ the shared board and see a stopwatch next to the name of everybody who is racing
   and your best time, and after solving a panel with your result, your place, the first places and
   buttons for the menu, the choice of puzzles, playing it again and the next puzzle.
 
+- **Sharing a puzzle**: "Share this puzzle" (in the race menu and on the list of best times of a
+  puzzle) shares `/sudoku?race=6-easy-03` through the share sheet of the phone
+  (`navigator.share`), or copies it. The link goes straight into a race of that puzzle: with a known
+  name at once (the same puzzle that was in progress just goes on), otherwise the lobby asks for a
+  name first ("You are invited to race ..."). The `race` parameter is removed from the address when
+  the race starts, so that a reload does not restart it.
+
 What the server checks (`api/src/racetimes-logic.ts`, unit tested here): a known puzzle, a player id
 and name of sensible length, an integer time between a plausible minimum (8 s for 6x6, 20 s for 9x9)
 and three hours, at most 99 mistakes, and per client address at most 60 requests a minute. It cannot

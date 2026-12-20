@@ -137,6 +137,11 @@ export class SudokuGame extends PageElement {
   @state() private setDifficulty: Difficulty = "easy";
   @state() private summary?: SetSummary & { numbers: { own?: { ms: number; mistakes: number } }[] };
   /** The best times of a puzzle, shown over the choice of puzzles. */
+  /** A puzzle somebody shared a link to; it starts as soon as there is a name. */
+  @state() private invited?: PuzzleRef;
+  /** The link to a puzzle was just copied. */
+  @state() private raceShared = false;
+  private raceSharedTimer?: number;
   @state() private boardOf?: { ref: PuzzleRef; board?: Board; failed?: boolean };
   /** The new-game form: the points of the puzzles so far stop counting. */
   @state() private zeroScores = false;
@@ -213,6 +218,7 @@ export class SudokuGame extends PageElement {
     super.disconnectedCallback();
     window.clearTimeout(this.inviteTimer);
     window.clearTimeout(this.flashTimer);
+    window.clearTimeout(this.raceSharedTimer);
     this.leaveRoom();
     window.removeEventListener("popstate", this.syncWithUrl);
     window.removeEventListener("keydown", this.onKeyDown);
@@ -221,6 +227,13 @@ export class SudokuGame extends PageElement {
   // --- Room and session ---------------------------------------------------------
 
   private syncWithUrl = () => {
+    // A shared puzzle (/sudoku?race=6-easy-03): race it as soon as we know the name.
+    const shared = parsePuzzleId(new URLSearchParams(window.location.search).get("race"));
+    if (shared) {
+      this.invited = shared;
+      if (this.name.trim()) this.startInvited();
+      return;
+    }
     const room = new URLSearchParams(window.location.search).get("room")?.trim().toUpperCase().substring(0, 8);
     if (room && !this.joined) {
       this.roomCode = room;
@@ -672,6 +685,46 @@ export class SudokuGame extends PageElement {
     this.saveRaceState();
   }
 
+  /** Starts the puzzle of a shared link (and takes the link out of the address, so that a reload does not restart it). */
+  private startInvited() {
+    const ref = this.invited;
+    if (!ref || !this.name.trim()) return;
+    this.invited = undefined;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("race");
+    history.replaceState(null, "", url);
+    this.openRace();
+    // The same puzzle that was in progress goes on; anything else starts fresh.
+    const current = this.raceGame.puzzle;
+    if (!current || puzzleId(current) !== puzzleId(ref) || this.raceGame.result) this.startPuzzle(ref);
+  }
+
+  private raceLink(ref: PuzzleRef): string {
+    const url = new URL(window.location.href);
+    url.search = "";
+    url.searchParams.set("race", puzzleId(ref));
+    return url.toString();
+  }
+
+  /** Shares a link that opens straight into a race of this puzzle: the share sheet of the phone, or the clipboard. */
+  private async shareRace(ref: PuzzleRef) {
+    const url = this.raceLink(ref), text = `Race me on this Sudoku: ${this.puzzleLabel(ref)}`;
+    try {
+      if (typeof navigator.share === "function") {
+        await navigator.share({ title: "Sudoku race", text, url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+    } catch (error) {
+      if ((error as Error)?.name === "AbortError") return;
+      window.prompt("Copy this link to share the puzzle:", url);
+      return;
+    }
+    this.raceShared = true;
+    window.clearTimeout(this.raceSharedTimer);
+    this.raceSharedTimer = window.setTimeout(() => (this.raceShared = false), 2000);
+  }
+
   private startPuzzle(ref: PuzzleRef) {
     this.boardOf = undefined;
     this.menu?.close();
@@ -849,6 +902,11 @@ export class SudokuGame extends PageElement {
           <h1 class="mb-0">Multiplayer Sudoku</h1>
           <a href="/" class="btn btn-outline-secondary btn-sm">Back to home</a>
         </div>
+        ${this.invited ? html`
+          <div class="alert alert-primary d-flex align-items-center gap-2 flex-wrap" id="sudokuInvite">
+            <span class="flex-grow-1"><i class="bi bi-stopwatch"></i> You are invited to race <strong>${this.puzzleLabel(this.invited)}</strong>. Enter your name to start.</span>
+            <button class="btn btn-primary" id="sudokuInviteStart" ?disabled=${!named} @click=${() => this.startInvited()}>Start race</button>
+          </div>` : nothing}
         <div class="row g-4">
           <div class="col-lg-6">
             <div class="card mb-3">
@@ -856,7 +914,7 @@ export class SudokuGame extends PageElement {
                 <label for="sudokuName" class="form-label">Your name</label>
                 <input id="sudokuName" class="form-control mb-1" .value=${this.name} placeholder="Name" maxlength="20" autofocus
                        @input=${(e: InputEvent) => (this.name = (e.target as HTMLInputElement).value)}
-                       @keyup=${(e: KeyboardEvent) => e.key === "Enter" && this.roomCode && this.join()}>
+                       @keyup=${(e: KeyboardEvent) => e.key === "Enter" && (this.invited ? this.startInvited() : this.roomCode && this.join())}>
                 ${this.recent.length ? html`
                   <div class="d-flex flex-wrap gap-1">
                     ${this.recent.map(p => html`<button type="button" class="btn btn-sm btn-outline-secondary" @click=${() => (this.name = p)}>${p}</button>`)}
@@ -1267,6 +1325,8 @@ export class SudokuGame extends PageElement {
           <h3 class="h6">Best times</h3>
           <div class="mb-3" id="sudokuRaceBoardMenu">${this.boardList(g.board, 10, g.loading)}</div>
           ${this.hintsBlock(round)}
+          ${ref ? html`<button class="btn btn-outline-primary w-100 mb-2" id="sudokuRaceShare" @click=${() => this.shareRace(ref)}>
+            <i class="bi ${this.raceShared ? "bi-check2" : "bi-share"}"></i> ${this.raceShared ? "Link copied" : "Share this puzzle"}</button>` : nothing}
           <div class="d-flex gap-2 mb-2">
             <button class="btn btn-outline-primary flex-grow-1" id="sudokuRacePickMenu" @click=${() => this.pickPuzzle()}><i class="bi bi-grid-3x3-gap"></i> Pick another</button>
             <button class="btn btn-outline-danger flex-grow-1" id="sudokuRaceRetryMenu" @click=${() => this.retryPuzzle()}><i class="bi bi-arrow-repeat"></i> Restart</button>
@@ -1320,7 +1380,8 @@ export class SudokuGame extends PageElement {
         <div class="card"><div class="card-body">
           <h2 class="h5"><i class="bi bi-trophy"></i> ${this.puzzleLabel(ref)}</h2>
           ${this.boardList(board, 20, !failed, "sudokuBoardList")}
-          <button class="btn btn-primary w-100 mt-3" id="sudokuBoardPlay" @click=${() => this.startPuzzle(ref)}>Play this puzzle</button>
+          <button class="btn btn-outline-primary w-100 mt-3" id="sudokuBoardShare" @click=${() => this.shareRace(ref)}><i class="bi ${this.raceShared ? "bi-check2" : "bi-share"}"></i> ${this.raceShared ? "Link copied" : "Share this puzzle"}</button>
+          <button class="btn btn-primary w-100 mt-2" id="sudokuBoardPlay" @click=${() => this.startPuzzle(ref)}>Play this puzzle</button>
           <button class="btn btn-link w-100 mt-1" id="sudokuBoardClose" @click=${() => (this.boardOf = undefined)}>Back to the puzzles</button>
         </div></div>
       </main>`;
