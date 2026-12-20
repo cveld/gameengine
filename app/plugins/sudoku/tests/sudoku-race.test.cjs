@@ -100,10 +100,11 @@ test("a time is sent to the server; when that fails it is kept and sent later", 
 
 test("a racing player says which puzzle and who they are on the server, and it is validated", () => {
   const wire = load(src("sudoku.wire.ts"));
-  const p = { clientId: "a", name: "Ann", joinedAt: 1, racing: true, racePuzzle: "6-easy-05", racerId: "11111111-2222" };
+  const p = { clientId: "a", name: "Ann", joinedAt: 1, racing: true, race: { puzzle: "6-easy-05", progress: 40 }, racerId: "11111111-2222" };
   assert.deepEqual(wire.cleanPlayer(p), { ...p, ready: false });
-  assert.equal(wire.cleanPlayer({ ...p, racePuzzle: "6-easy-99" }).racePuzzle, undefined);
-  assert.equal(wire.cleanPlayer({ ...p, racing: false }).racePuzzle, undefined, "no puzzle without racing");
+  assert.deepEqual(wire.cleanPlayer({ ...p, race: { puzzle: "6-easy-99", progress: 101, ms: -1, mistakes: 0 } }).race, {}, "bad parts are dropped");
+  assert.deepEqual(wire.cleanPlayer({ ...p, race: { puzzle: "9-hard-12", progress: 100, ms: 83000, mistakes: 2 } }).race, { puzzle: "9-hard-12", progress: 100, ms: 83000, mistakes: 2 });
+  assert.equal(wire.cleanPlayer({ ...p, racing: false }).race, undefined, "no race status without racing");
   assert.equal(wire.cleanPlayer({ ...p, racerId: "x y" }).racerId, undefined);
   assert.deepEqual(api.parsePlayers("11111111-2222,bad id,11111111-2222,33333333-4444"), ["11111111-2222", "33333333-4444"]);
   assert.equal(api.parsePlayers("nope"), undefined);

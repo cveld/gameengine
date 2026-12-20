@@ -250,6 +250,16 @@ test("sudoku race: in a room the times of the room's players are ranked among th
   await watcher.waitForFunction(() => document.querySelector('.sdk-strip li[data-player="Gus"] .sdk-racing')?.textContent.includes("#5"));
   assert.ok((await watcher.getAttribute('.sdk-strip li[data-player="Gus"] .sdk-racing', "title")).includes("6×6 Easy #5"));
 
+  // Somebody who races too sees how the others are doing: how far they are, and their time once they are done.
+  await host.waitForFunction(() => document.querySelector('.sdk-strip li.sdk-other[data-player="Gus"]')?.dataset.state === "racing");
+  assert.equal(await watcher.locator(".sdk-strip li.sdk-other").count(), 0, "the shared board has its own strip");
+  await guest.evaluate(() => {
+    const game = document.querySelector("sudoku-game"), r = game.sudoku.round;
+    const cell = [...Array(r.cells).keys()].find(c => !r.isLocked(c));
+    game.sudoku.fill(cell, r.puzzle.solution[cell]);
+  });
+  await host.waitForFunction(() => /\d+%/.test(document.querySelector('.sdk-strip li.sdk-other[data-player="Gus"]')?.textContent ?? ""));
+  assert.equal(await host.locator('.sdk-strip li.sdk-other[data-player="Cy"]').getAttribute("data-state"), "board", "Cy stays on the shared board");
   await solve(host);
   await host.waitForSelector("#sudokuRoomRank");
   assert.ok((await host.textContent("#sudokuRoomRank")).includes("number 1 of 1 in the room"));
@@ -259,6 +269,8 @@ test("sudoku race: in a room the times of the room's players are ranked among th
 
   await guest.waitForTimeout(1200);
   await solve(guest);
+  await host.waitForFunction(() => document.querySelector('.sdk-strip li.sdk-other[data-player="Gus"]')?.dataset.state === "done");
+  assert.match(await host.textContent('.sdk-strip li.sdk-other[data-player="Gus"]'), /\d+:\d\d/, "their time");
   await guest.waitForSelector("#sudokuRoomRank");
   assert.ok((await guest.textContent("#sudokuRoomRank")).includes("number 2 of 2 in the room"));
   assert.ok((await guest.textContent("#sudokuRank")).includes("number 3 of 3 overall"));
@@ -267,6 +279,55 @@ test("sudoku race: in a room the times of the room's players are ranked among th
   assert.deepEqual(await guest.$$eval("#sudokuRaceRoomMenu li .sdk-name", n => n.map(x => x.textContent.trim())), ["Hana", "Gus (you)"]);
   assert.equal(await guest.locator("#sudokuRaceBoardMenu li").count(), 3, "and everybody below it");
   for (const p of [host, guest, watcher]) await p.context().close();
+});
+
+test("sudoku race: a shared link can bring the invited player into the room as well", { skip }, async () => {
+  const host = await open("Hana");
+  await host.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await host.click("#sudokuCreate");
+  await host.waitForSelector(".sdk-board[data-size='9']");
+  const code = new URL(host.url()).searchParams.get("room");
+  assert.ok(code);
+  // In a room the share button offers to take the room along (on by default) and the link follows the choice.
+  await host.click("#sudokuMenu");
+  await host.click("#sudokuRace");
+  await pick(host, 6, "easy", 4);
+  await host.click("#sudokuMenu");
+  assert.equal(await host.isChecked("#sudokuShareRoom"), true);
+  await host.click("#sudokuRaceShare");
+  await host.waitForFunction(() => document.querySelector("#sudokuRaceShare")?.textContent.includes("copied"));
+  const withRoom = new URL(await host.evaluate(() => navigator.clipboard.readText()));
+  assert.deepEqual([withRoom.searchParams.get("race"), withRoom.searchParams.get("room")], ["6-easy-04", code]);
+  await host.uncheck("#sudokuShareRoom");
+  await host.waitForFunction(() => document.querySelector("#sudokuRaceShare")?.textContent.includes("Share"));
+  await host.click("#sudokuRaceShare");
+  await host.waitForFunction(() => document.querySelector("#sudokuRaceShare")?.textContent.includes("copied"));
+  const without = new URL(await host.evaluate(() => navigator.clipboard.readText()));
+  assert.equal(without.searchParams.get("room"), null, "the room is optional");
+  await host.click("button[aria-label='Close']");
+
+  // The guest opens the link with the room: asked for a name, then in the room and racing the puzzle.
+  const guest = await page({ viewport: { width: 400, height: 800 } });
+  await mockApi(guest);
+  await guest.goto(`${site.origin}/sudoku?race=6-easy-04&room=${code}`);
+  await guest.waitForSelector("#sudokuInvite");
+  assert.ok((await guest.textContent("#sudokuInvite")).includes(code));
+  await guest.fill("#sudokuName", "Gus");
+  await guest.click("#sudokuInviteStart");
+  await guest.waitForSelector(".sdk-board[data-size='6']");
+  assert.ok((await guest.textContent("#sudokuRaceChip")).includes("Easy #4"));
+  assert.equal(new URL(guest.url()).searchParams.get("room"), code, "the room is in the address");
+  assert.equal(new URL(guest.url()).searchParams.get("race"), null);
+  await host.click("#sudokuMenu");
+  await host.click("#sudokuBackToRoom");
+  await host.waitForSelector(".sdk-board[data-size='9']");
+  await host.waitForFunction(() => document.querySelector('.sdk-strip li[data-player="Gus"] .sdk-racing')?.textContent.includes("#4"));
+  // And back to the shared board of the room.
+  await guest.click("#sudokuMenu");
+  await guest.click("#sudokuBackToRoom");
+  await guest.waitForSelector(".sdk-board[data-size='9']");
+  assert.equal(await guest.getAttribute(".sdk-board", "data-round"), await host.getAttribute(".sdk-board", "data-round"), "the same shared board");
+  for (const p of [host, guest]) await p.context().close();
 });
 
 finish();

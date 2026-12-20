@@ -89,7 +89,9 @@ the shared board and see a stopwatch next to the name of everybody who is racing
   buttons for the menu, the choice of puzzles, playing it again and the next puzzle.
 
 - **Sharing a puzzle**: "Share this puzzle" (in the race menu and on the list of best times of a
-  puzzle) shares `/sudoku?race=6-easy-03` through the share sheet of the phone
+  puzzle) shares `/sudoku?race=6-easy-03` (in a room with the box "Invite to room ABCD too", on by default,
+  `&room=ABCD` is added: the invited player then joins that room as well, racing, and can go back to its
+  shared board) through the share sheet of the phone
   (`navigator.share`), or copies it. The link goes straight into a race of that puzzle: with a known
   name at once (the same puzzle that was in progress just goes on), otherwise the lobby asks for a
   name first ("You are invited to race ..."). The `race` parameter is removed from the address when
@@ -98,7 +100,12 @@ the shared board and see a stopwatch next to the name of everybody who is racing
 - **In a room**: racing is not tied to a room, but a room can be ranked. Everybody in a room
   tells the others who they are on the race times server (`racerId` in `sudoku.announce`; the
   random player id), and whether and which puzzle they race (`racing`, `racePuzzle`: the strip of the
-  shared board shows a stopwatch with the puzzle number). A racer asks for the times of a puzzle with
+  shared board shows a stopwatch with the puzzle number). **Racers see each other**: next to their own
+  clock, the strip of the race screens lists the other players of the room: a stopwatch with how far they
+  are (`progress`, percent of the empty cells filled; the puzzle number when it is another puzzle), a
+  check mark with the time once they are done (`ms`, `mistakes`), or a people icon when they are on the
+  shared board. All of it travels in `race` of `sudoku.announce` and changes only when the percentage
+  does. A racer asks for the times of a puzzle with
   `GET ?puzzle=...&players=<ids of the room>`; the answer then also has `room`, the same ranking among
   those players. The result panel and the menu show that ranking first ("number 1 of 3 in the room",
   the overall place next to it). Without a room, or on a server that does not know `players` yet,
@@ -238,7 +245,7 @@ messages (`connectionid`). Payloads from other clients are validated
 | `sudoku.sync` | round spec, entries, mistakes, players, phase, epoch, series results | Full state; merged into the local round. Entries are `[cell, by, ts, digit]`; the digit is missing in older messages and then means the solution. Missing setup fields mean a free-to-join single 9x9 puzzle. |
 | `sudoku.newgame` | a round spec | A new game for the room with its own set-up ("New game…"); receivers reset their ready flags. |
 | `sudoku.resetscores` | `{ from }` | "Reset scores": points count from puzzle number `from` on. The highest value wins. |
-| `sudoku.announce` | adds `racing`, `racePuzzle`, `racerId` | The player is on the race screens, not on the shared board; which puzzle; the id on the race times server. Only the player itself sets them. |
+| `sudoku.announce` | adds `racing`, `race`, `racerId` | The player is on the race screens, not on the shared board; `race` is `{ puzzle, progress, ms, mistakes }` (puzzle, percent done, result once done); the id on the race times server. Only the player itself sets them. |
 | `sudoku.phase` | `{ phase, epoch }` | The leader starts or calls off the countdown, or starts the game. The higher `epoch` wins. |
 | `sudoku.fill` | `{ n, seed, clientId, cell, digit, ts }` | A player's attempt (digit 0 erases). Ignored when it is for another round. |
 | `sudoku.cursor` | `{ clientId, cell }` | The cell a player selected (outlined in their color). |

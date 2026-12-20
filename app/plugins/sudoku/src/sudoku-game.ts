@@ -8,6 +8,7 @@ import { cornerSlot, DIFFICULTIES, RULE_MODES, SIZES, type Difficulty, type Roun
 import { SERIES_LENGTHS, START_MODES, type SeriesLength, type Setup, type StartMode } from "./sudoku.series";
 import { clearRace, clearSession, loadRace, loadSession, saveRace, saveSession, type MarkRecord, type SavedMarks, type SavedSession } from "./sudoku.session";
 import { formatTime, nextPuzzle, parsePuzzleId, puzzleId, puzzleSet, RACE_PENALTY_MS, raceScore, SET_SIZES, type Board, type PuzzleRef, type SetSummary } from "./sudoku.race";
+import type { RaceStatus } from "./sudoku.wire";
 import { RaceService } from "./sudoku.raceservice";
 import { fetchBoard, fetchSummary, flushPending, loadBests, playerId } from "./sudoku.racetimes";
 import { LobbyService, SudokuService, type FillFeedback, type LobbyGame } from "./sudoku.service";
@@ -139,6 +140,10 @@ export class SudokuGame extends PageElement {
   /** The best times of a puzzle, shown over the choice of puzzles. */
   /** A puzzle somebody shared a link to; it starts as soon as there is a name. */
   @state() private invited?: PuzzleRef;
+  /** The room of the shared link, if it had one. */
+  @state() private invitedRoom?: string;
+  /** Sharing a puzzle: put our room in the link too (only offered in a room). */
+  @state() private shareRoom = true;
   /** The link to a puzzle was just copied. */
   @state() private raceShared = false;
   private raceSharedTimer?: number;
@@ -234,9 +239,13 @@ export class SudokuGame extends PageElement {
 
   private syncWithUrl = () => {
     // A shared puzzle (/sudoku?race=6-easy-03): race it as soon as we know the name.
-    const shared = parsePuzzleId(new URLSearchParams(window.location.search).get("race"));
+    const params = new URLSearchParams(window.location.search);
+    const shared = parsePuzzleId(params.get("race"));
     if (shared) {
       this.invited = shared;
+      // The link may bring us into the room of whoever shared it.
+      const room = params.get("room")?.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").substring(0, 8);
+      this.invitedRoom = room || undefined;
       if (this.name.trim()) this.startInvited();
       return;
     }
@@ -648,8 +657,15 @@ export class SudokuGame extends PageElement {
 
   /** Tells the room that we are racing, and which puzzle. */
   private announceRace() {
-    const ref = this.raceGame.puzzle;
-    this.roomGame.setRacing(this.racing, ref ? puzzleId(ref) : undefined);
+    const g = this.raceGame, ref = g.puzzle, round = g.round;
+    let status: RaceStatus | undefined;
+    if (ref && round) {
+      // How far we are: the digits we filled in of those there were to fill in.
+      const empty = round.puzzle.givens.filter(d => d === 0).length;
+      const filled = round.puzzle.givens.reduce((n, d, cell) => n + (d === 0 && round.value(cell) !== 0 ? 1 : 0), 0);
+      status = { puzzle: puzzleId(ref), progress: g.result ? 100 : empty ? Math.floor((100 * filled) / empty) : 0, ...(g.result ?? {}) };
+    } else if (ref) status = { puzzle: puzzleId(ref) };
+    this.roomGame.setRacing(this.racing, status);
   }
 
   /** After a page change: the race puzzle that was in progress, and the race screens if we were on them. */
@@ -701,10 +717,16 @@ export class SudokuGame extends PageElement {
   private startInvited() {
     const ref = this.invited;
     if (!ref || !this.name.trim()) return;
+    const room = this.invitedRoom;
     this.invited = undefined;
+    this.invitedRoom = undefined;
     const url = new URL(window.location.href);
     url.searchParams.delete("race");
     history.replaceState(null, "", url);
+    if (room && !(this.joined && this.roomCode === room)) {
+      this.roomCode = room;
+      this.join();
+    }
     this.openRace();
     // The same puzzle that was in progress goes on; anything else starts fresh.
     const current = this.raceGame.puzzle;
@@ -715,7 +737,18 @@ export class SudokuGame extends PageElement {
     const url = new URL(window.location.href);
     url.search = "";
     url.searchParams.set("race", puzzleId(ref));
+    if (this.joined && this.shareRoom) url.searchParams.set("room", this.roomCode);
     return url.toString();
+  }
+
+  /** The choice to take our room along in a shared link (only in a room). */
+  private shareRoomBox() {
+    return this.joined ? html`
+      <div class="form-check mb-2">
+        <input class="form-check-input" type="checkbox" id="sudokuShareRoom" .checked=${this.shareRoom}
+               @change=${(e: Event) => (this.shareRoom = (e.target as HTMLInputElement).checked)}>
+        <label class="form-check-label" for="sudokuShareRoom">Invite to room ${this.roomCode} too</label>
+      </div>` : nothing;
   }
 
   /** Shares a link that opens straight into a race of this puzzle: the share sheet of the phone, or the clipboard. */
@@ -916,7 +949,7 @@ export class SudokuGame extends PageElement {
         </div>
         ${this.invited ? html`
           <div class="alert alert-primary d-flex align-items-center gap-2 flex-wrap" id="sudokuInvite">
-            <span class="flex-grow-1"><i class="bi bi-stopwatch"></i> You are invited to race <strong>${this.puzzleLabel(this.invited)}</strong>. Enter your name to start.</span>
+            <span class="flex-grow-1"><i class="bi bi-stopwatch"></i> You are invited to race <strong>${this.puzzleLabel(this.invited)}</strong>${this.invitedRoom ? html`, in room <strong>${this.invitedRoom}</strong>` : nothing}. Enter your name to start.</span>
             <button class="btn btn-primary" id="sudokuInviteStart" ?disabled=${!named} @click=${() => this.startInvited()}>Start race</button>
           </div>` : nothing}
         <div class="row g-4">
@@ -991,7 +1024,7 @@ export class SudokuGame extends PageElement {
           <li class=${this.sudoku.isOnline(player.clientId) ? "" : "offline"} data-player=${player.name}>
             <span class="sdk-dot" style="background: ${this.color(player.clientId)}"></span>
             <span class="sdk-name">${player.name}${player.clientId === this.sudoku.clientId ? " (you)" : ""}</span>
-            ${player.racing ? this.racingBadge(player.racePuzzle) : nothing}
+            ${player.racing ? this.racingBadge(player.race?.puzzle) : nothing}
             <b class="sdk-points">${points}</b>
           </li>`)}
       </ul>`;
@@ -1290,7 +1323,28 @@ export class SudokuGame extends PageElement {
           <b class="sdk-points" id="sudokuClock" role="timer">${formatTime(g.elapsedMs())}</b>
         </li>
         ${best ? html`<li class="sdk-best" title="Your best time"><i class="bi bi-trophy"></i> <b id="sudokuBest">${formatTime(raceScore(best))}</b></li>` : nothing}
+        ${this.otherRacers(g.puzzle)}
       </ul>`;
+  }
+
+  /** The other players of our room, while we race: who races what, how far they are, and the times of those who are done. */
+  private otherRacers(mine?: PuzzleRef) {
+    if (!this.joined) return nothing;
+    const rg = this.roomGame;
+    return [...rg.players.values()].filter(p => p.clientId !== rg.clientId && rg.isOnline(p.clientId)).map(p => {
+      const status = p.racing ? p.race : undefined, ref = parsePuzzleId(status?.puzzle);
+      const same = !!ref && !!mine && puzzleId(ref) === puzzleId(mine);
+      const done = status?.ms !== undefined && status.mistakes !== undefined;
+      return html`
+        <li class="sdk-other" data-player=${p.name} data-state=${!p.racing ? "board" : done ? "done" : "racing"}
+            title=${!p.racing ? "On the shared board" : ref ? `${p.name} races ${this.puzzleLabel(ref)}` : `${p.name} is picking a puzzle`}>
+          <span class="sdk-dot" style="background: ${this.color(p.clientId)}"></span>
+          <span class="sdk-name">${p.name}</span>
+          ${!p.racing ? html`<i class="bi bi-people"></i>`
+            : done ? html`<i class="bi bi-check2"></i> <b>${formatTime(raceScore({ ms: status!.ms!, mistakes: status!.mistakes! }))}</b>${same ? nothing : html` <small>#${ref!.number}</small>`}`
+            : html`<i class="bi bi-stopwatch"></i>${ref && !same ? html` <small>#${ref.number}</small>` : nothing}${status?.progress !== undefined ? html` <small>${status.progress}%</small>` : nothing}`}
+        </li>`;
+    });
   }
 
   private raceBanner() {
@@ -1349,6 +1403,7 @@ export class SudokuGame extends PageElement {
           <h3 class="h6">${this.joined && g.board?.room ? "Everybody" : "Best times"}</h3>
           <div class="mb-3" id="sudokuRaceBoardMenu">${this.boardList(g.board, 10, g.loading)}</div>
           ${this.hintsBlock(round)}
+          ${ref ? this.shareRoomBox() : nothing}
           ${ref ? html`<button class="btn btn-outline-primary w-100 mb-2" id="sudokuRaceShare" @click=${() => this.shareRace(ref)}>
             <i class="bi ${this.raceShared ? "bi-check2" : "bi-share"}"></i> ${this.raceShared ? "Link copied" : "Share this puzzle"}</button>` : nothing}
           <div class="d-flex gap-2 mb-2">
@@ -1404,7 +1459,8 @@ export class SudokuGame extends PageElement {
         <div class="card"><div class="card-body">
           <h2 class="h5"><i class="bi bi-trophy"></i> ${this.puzzleLabel(ref)}</h2>
           ${this.boardList(board, 20, !failed, "sudokuBoardList")}
-          <button class="btn btn-outline-primary w-100 mt-3" id="sudokuBoardShare" @click=${() => this.shareRace(ref)}><i class="bi ${this.raceShared ? "bi-check2" : "bi-share"}"></i> ${this.raceShared ? "Link copied" : "Share this puzzle"}</button>
+          <div class="mt-3">${this.shareRoomBox()}</div>
+          <button class="btn btn-outline-primary w-100" id="sudokuBoardShare" @click=${() => this.shareRace(ref)}><i class="bi ${this.raceShared ? "bi-check2" : "bi-share"}"></i> ${this.raceShared ? "Link copied" : "Share this puzzle"}</button>
           <button class="btn btn-primary w-100 mt-2" id="sudokuBoardPlay" @click=${() => this.startPuzzle(ref)}>Play this puzzle</button>
           <button class="btn btn-link w-100 mt-1" id="sudokuBoardClose" @click=${() => (this.boardOf = undefined)}>Back to the puzzles</button>
         </div></div>

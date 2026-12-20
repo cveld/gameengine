@@ -9,6 +9,25 @@ import {
 
 export const MAX_NAME_LENGTH = 20;
 
+/** What the room sees of somebody's race: the puzzle, how far they are (percent), and the result once they are done. */
+export interface RaceStatus {
+  puzzle?: string;
+  progress?: number;
+  ms?: number;
+  mistakes?: number;
+}
+
+export function cleanRaceStatus(value: unknown): RaceStatus | undefined {
+  const r = value as Partial<RaceStatus> | undefined;
+  if (!r || typeof r !== "object") return undefined;
+  const out: RaceStatus = {};
+  if (typeof r.puzzle === "string" && parsePuzzleId(r.puzzle)) out.puzzle = r.puzzle;
+  if (isInt(r.progress) && r.progress >= 0 && r.progress <= 100) out.progress = r.progress;
+  const done = cleanRaceEntry(r.ms, r.mistakes);
+  if (done) Object.assign(out, done);
+  return out;
+}
+
 export interface SudokuPlayer {
   clientId: string;
   name: string;
@@ -17,8 +36,8 @@ export interface SudokuPlayer {
   ready?: boolean;
   /** Busy with a race (see sudoku.race.ts): present in the room, but away from the shared board. Only the player itself changes it. */
   racing?: boolean;
-  /** The puzzle of the race (an identifier of sudoku.race.ts), while racing. */
-  racePuzzle?: string;
+  /** How the race of this player is going (only while racing). */
+  race?: RaceStatus;
   /** Who this player is on the race times server, so that the room can be ranked on the times of its players. */
   racerId?: string;
 }
@@ -83,7 +102,7 @@ export function cleanPlayer(value: unknown): SudokuPlayer | undefined {
   const racing = p.racing === true;
   return {
     clientId: p.clientId, name: p.name.trim().substring(0, MAX_NAME_LENGTH) || "Player", joinedAt: p.joinedAt, ready: p.ready === true, racing,
-    ...(racing && typeof p.racePuzzle === "string" && parsePuzzleId(p.racePuzzle) ? { racePuzzle: p.racePuzzle } : {}),
+    ...(racing && cleanRaceStatus(p.race) ? { race: cleanRaceStatus(p.race) } : {}),
     ...(typeof p.racerId === "string" && /^[A-Za-z0-9-]{8,40}$/.test(p.racerId) ? { racerId: p.racerId } : {})
   };
 }
@@ -154,4 +173,9 @@ export function cleanLobbyGame(value: unknown): LobbyGame | undefined {
     code: g.code, host: g.host.trim().substring(0, MAX_NAME_LENGTH) || "Player", size: g.size, start: g.start, seriesTotal: g.seriesTotal,
     seriesIndex: g.seriesIndex, difficulty: g.difficulty, mode: g.mode, players: g.players, phase: g.phase, open: g.open === true
   };
+}
+
+/** A finished race puzzle: the time in milliseconds and the mistakes, checked. */
+export function cleanRaceEntry(ms: unknown, mistakes: unknown): { ms: number; mistakes: number } | undefined {
+  return isInt(ms) && ms >= 0 && ms <= 24 * 60 * 60 * 1000 && isInt(mistakes) && mistakes >= 0 && mistakes <= 999 ? { ms, mistakes } : undefined;
 }
