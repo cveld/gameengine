@@ -52,9 +52,19 @@ were reused.
 Besides the Flappy Muis scores (`highscores`) it keeps the Sudoku race times (`racetimes`, see
 the [Sudoku README](../app/plugins/sudoku/README.md)) in the same storage account
 (`HIGH_SCORES_STORAGE_ACCOUNT`), in the table `SudokuRaceTimes`
-(`SUDOKU_TIMES_TABLE_NAME`). The function creates the table on first use with its managed
-identity, so that identity needs the role *Storage Table Data Contributor* on the account (not only
-on the Flappy table), and `HIGH_SCORES_ALLOWED_ORIGIN` must be the origin of the site.
+(`SUDOKU_TIMES_TABLE_NAME`). Both tables exist already; the function also tries to create the
+table when it is missing (and ignores a refusal). The managed identity of the Function App has the role
+*Storage Table Data Contributor* on each table separately (`FlappyMuisHighScores`, `SudokuRaceTimes`),
+not on the whole account, so a new table needs its own assignment:
+
+```
+az storage table create ...   # or: az rest --method put .../tableServices/default/tables/<name>
+az role assignment create --assignee-object-id <principalId of func-gameengine-highscores> \
+  --assignee-principal-type ServicePrincipal --role "Storage Table Data Contributor" \
+  --scope <storage account id>/tableServices/default/tables/<name>
+```
+
+`HIGH_SCORES_ALLOWED_ORIGIN` must be the origin of the site (`https://gameengine.carlintveld.nl`).
 
 ## Forcing a full deployment
 
