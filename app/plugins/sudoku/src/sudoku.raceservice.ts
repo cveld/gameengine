@@ -23,7 +23,10 @@ export class RaceService extends SudokuService {
   loading = false;
   /** The ids (on the race times server) of the players of the room we are in; the board then also ranks the room. */
   roomPlayers: () => string[] = () => [];
+  /** When the clock started; moved on by the time the clock was paused, so that now - startedAt is the time on it. */
   private startedAt?: number;
+  /** Set while the clock is paused (the player is away from the puzzle). */
+  private pausedAt?: number;
   /** Every attempt is a new round, so that the previous one is replaced. */
   private attempt = 0;
 
@@ -39,7 +42,7 @@ export class RaceService extends SudokuService {
   }
 
   /** Starts (or restarts) a puzzle with a fresh board and the clock running; `restore` continues one in progress. */
-  start(ref: PuzzleRef, restore?: { snapshot: Snapshot; startedAt: number }): void {
+  start(ref: PuzzleRef, restore?: { snapshot: Snapshot; startedAt: number; pausedAt?: number }): void {
     this.puzzle = ref;
     this.result = undefined;
     this.board = undefined;
@@ -52,11 +55,13 @@ export class RaceService extends SudokuService {
     };
     this.round = undefined;
     this.startedAt = undefined;
+    this.pausedAt = undefined;
     this.adopt(spec);
     const round = this.round as Round | undefined;
     if (restore && round) {
       round.merge(restore.snapshot);
       this.startedAt = restore.startedAt;
+      this.pausedAt = restore.pausedAt !== undefined && restore.pausedAt >= restore.startedAt ? restore.pausedAt : undefined;
     } else {
       this.startedAt = Date.now();
     }
@@ -69,21 +74,41 @@ export class RaceService extends SudokuService {
     this.result = undefined;
     this.board = undefined;
     this.startedAt = undefined;
+    this.pausedAt = undefined;
     this.round = undefined;
     this.spec = undefined;
     this.changed();
   }
 
-  /** The time on the clock, in milliseconds (it stops at the last digit). */
+  /** The time on the clock, in milliseconds (it stops at the last digit, and while it is paused). */
   elapsedMs(now = Date.now()): number {
     if (this.result) return this.result.ms;
-    return this.startedAt === undefined ? 0 : Math.max(0, now - this.startedAt);
+    return this.startedAt === undefined ? 0 : Math.max(0, (this.pausedAt ?? now) - this.startedAt);
+  }
+
+  get paused(): boolean {
+    return this.pausedAt !== undefined;
+  }
+
+  /** Stops the clock while the player is away from the puzzle (another tab or app, or the shared board of a room). */
+  pause(now = Date.now()): void {
+    if (this.startedAt === undefined || this.result || this.pausedAt !== undefined) return;
+    this.pausedAt = now;
+    this.changed();
+  }
+
+  /** Lets the clock go on from where it was. */
+  resume(now = Date.now()): void {
+    if (this.pausedAt === undefined) return;
+    if (this.startedAt !== undefined) this.startedAt += Math.max(0, now - this.pausedAt);
+    this.pausedAt = undefined;
+    this.changed();
   }
 
   /** What to keep so that a page change continues this puzzle; undefined once it is solved. */
-  saved(): Pick<SavedRace, "puzzle" | "snapshot" | "startedAt"> | undefined {
+  saved(): Pick<SavedRace, "puzzle" | "snapshot" | "startedAt" | "pausedAt"> | undefined {
     if (!this.puzzle || !this.round || this.result || this.startedAt === undefined) return {};
-    return { puzzle: puzzleId(this.puzzle), snapshot: this.round.snapshot(), startedAt: this.startedAt };
+    return { puzzle: puzzleId(this.puzzle), snapshot: this.round.snapshot(), startedAt: this.startedAt, ...(this.pausedAt !== undefined ? { pausedAt: this.pausedAt } : {}) };
   }
 
   private sending: Promise<void> = Promise.resolve();
@@ -112,7 +137,7 @@ export class RaceService extends SudokuService {
     const round = this.round, ref = this.puzzle;
     if (!round || !ref || this.result || this.startedAt === undefined || !round.isComplete()) return;
     const mistakes = round.scores().find(s => s.clientId === this.clientId)?.mistakes ?? 0;
-    this.result = { ms: Math.max(0, Date.now() - this.startedAt), mistakes };
+    this.result = { ms: this.elapsedMs(), mistakes };
     this.sending = this.report(ref, this.result).catch(() => undefined);
   }
 

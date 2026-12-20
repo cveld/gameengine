@@ -448,4 +448,60 @@ test("sudoku race: a result shows at once, also when the server is slow, and the
   await ellen.context().close();
 });
 
+test("sudoku race: the clock pauses while the puzzle is out of sight, also over a reload", { skip }, async () => {
+  const ann = await open("Ann");
+  await ann.click("#sudokuRaceOpen");
+  await ann.waitForSelector("#sudokuPicker");
+  await pick(ann, 6, "easy", 7);
+  const ms = () => ann.evaluate(() => document.querySelector("sudoku-game").raceGame.elapsedMs());
+  const hide = hidden => ann.evaluate(h => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => h });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  await ann.waitForTimeout(1200);
+  // Another tab or app: the clock stands still.
+  await hide(true);
+  const stopped = await ms();
+  await ann.waitForTimeout(1500);
+  assert.equal(await ms(), stopped, "paused while hidden");
+  await hide(false);
+  await ann.waitForTimeout(1100);
+  const after = await ms();
+  assert.ok(after >= stopped + 1000 && after < stopped + 1500, `it goes on from where it was: ${stopped} -> ${after}`);
+  // Reload: the time away does not count.
+  await hide(true);
+  const before = await ms();
+  await ann.waitForTimeout(1500);
+  await ann.reload();
+  await ann.waitForSelector("#sudokuClock");
+  const reloaded = await ms();
+  assert.ok(reloaded >= before && reloaded < before + 1200, `the reload does not add the time away: ${before} -> ${reloaded}`);
+  await ann.context().close();
+});
+
+test("sudoku race: leaving for the shared board of a room pauses the clock", { skip }, async () => {
+  const host = await open("Hana");
+  await host.click("#sudokuCreate");
+  await host.waitForSelector(".sdk-board[data-size='9']");
+  await host.click("#sudokuMenu");
+  await host.click("#sudokuRace");
+  await host.waitForSelector("#sudokuPicker");
+  await pick(host, 6, "easy", 8);
+  const ms = () => host.evaluate(() => document.querySelector("sudoku-game").raceGame.elapsedMs());
+  await host.waitForTimeout(1200);
+  await host.click("#sudokuMenu");
+  await host.click("#sudokuBackToRoom");
+  await host.waitForSelector(".sdk-board[data-size='9']");
+  const away = await ms();
+  await host.waitForTimeout(1500);
+  assert.equal(await ms(), away, "the clock waits on the shared board");
+  await host.click("#sudokuMenu");
+  await host.click("#sudokuRace");
+  await host.waitForSelector(".sdk-board[data-size='6']");
+  await host.waitForTimeout(1100);
+  const back = await ms();
+  assert.ok(back >= away + 1000 && back < away + 1600, `${away} -> ${back}`);
+  await host.context().close();
+});
+
 finish();

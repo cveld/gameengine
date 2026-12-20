@@ -49,6 +49,11 @@ test("the race in progress is saved and validated", () => {
   const saved = { puzzle: "9-easy-03", snapshot, startedAt: NOW - 60_000, marks: { round: "1:5", cells: [[4, [1], [], []]] }, active: true, savedAt: NOW - 10 };
   session.saveRace(saved);
   assert.deepEqual(session.loadRace(NOW), saved);
+  // A paused clock keeps where it stopped.
+  session.saveRace({ ...saved, pausedAt: NOW - 30_000 });
+  assert.equal(session.loadRace(NOW).pausedAt, NOW - 30_000);
+  session.saveRace({ ...saved, pausedAt: NOW - 120_000 });
+  assert.equal(session.loadRace(NOW).pausedAt, undefined, "a pause before the start is nonsense");
   // Without a puzzle in progress only the screen we were on is kept.
   session.saveRace({ active: true, savedAt: NOW - 10 });
   assert.deepEqual(session.loadRace(NOW), { active: true, savedAt: NOW - 10 });

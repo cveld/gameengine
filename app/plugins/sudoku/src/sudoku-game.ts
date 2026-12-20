@@ -228,6 +228,8 @@ export class SudokuGame extends PageElement {
     // The room lives in the URL (/sudoku?room=ABCD): invite links work, and the
     // browser's back button leaves the room and returns to the lobby. Without a
     // room in the URL the last room of this browser is resumed.
+    document.addEventListener("visibilitychange", this.syncClock);
+    window.addEventListener("pagehide", this.pauseClock);
     window.addEventListener("popstate", this.syncWithUrl);
     window.addEventListener("keydown", this.onKeyDown);
     this.syncWithUrl();
@@ -239,6 +241,8 @@ export class SudokuGame extends PageElement {
     window.clearTimeout(this.flashTimer);
     window.clearTimeout(this.raceSharedTimer);
     this.leaveRoom();
+    document.removeEventListener("visibilitychange", this.syncClock);
+    window.removeEventListener("pagehide", this.pauseClock);
     window.removeEventListener("popstate", this.syncWithUrl);
     window.removeEventListener("keydown", this.onKeyDown);
   }
@@ -685,7 +689,7 @@ export class SudokuGame extends PageElement {
     if (name) this.raceGame.setName(name);
     const ref = parsePuzzleId(saved.puzzle);
     if (ref && saved.snapshot && saved.startedAt) {
-      this.raceGame.start(ref, { snapshot: saved.snapshot, startedAt: saved.startedAt });
+      this.raceGame.start(ref, { snapshot: saved.snapshot, startedAt: saved.startedAt, pausedAt: saved.pausedAt });
       this.restoreMarks(saved.marks, this.raceGame, this.raceMarks);
       [this.setSize, this.setDifficulty] = [ref.size, ref.difficulty];
     }
@@ -693,7 +697,16 @@ export class SudokuGame extends PageElement {
       this.racing = true;
       if (!this.raceGame.puzzle) this.loadSummary();
     }
+    this.syncClock();
   }
+
+  /** The clock of a race runs only while the race screen is on view: not on the shared board, and not in another tab or app. */
+  private pauseClock = () => this.raceGame.pause();
+
+  private syncClock = () => {
+    if (this.racing && !document.hidden) this.raceGame.resume();
+    else this.raceGame.pause();
+  };
 
   /** From the lobby or the room's menu: to the race screens (the puzzle in progress, or the choice of puzzles). */
   private openRace() {
@@ -706,6 +719,7 @@ export class SudokuGame extends PageElement {
     this.newGameOpen = false;
     this.selection = [];
     this.racing = true;
+    this.syncClock();
     this.announceRace();
     if (!this.raceGame.puzzle) this.loadSummary();
     void flushPending();
@@ -716,6 +730,7 @@ export class SudokuGame extends PageElement {
   private closeRace() {
     this.menu?.close();
     this.racing = false;
+    this.syncClock();
     this.selection = [];
     this.announceRace();
     this.boardOf = undefined;
@@ -803,6 +818,7 @@ export class SudokuGame extends PageElement {
     this.boardOf = undefined;
     this.menu?.close();
     this.raceGame.start(ref);
+    this.syncClock();
     this.raceMarks.clear();
     this.raceUndo.clear();
     this.selection = [];

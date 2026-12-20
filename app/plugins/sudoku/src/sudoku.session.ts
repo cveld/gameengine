@@ -88,8 +88,10 @@ export function clearSession(): void {
 export interface SavedRace {
   puzzle?: string;
   snapshot?: Snapshot;
-  /** When the clock of the puzzle started (it keeps running while the page is away). */
+  /** When the clock of the puzzle started (moved on while the clock is paused). */
   startedAt?: number;
+  /** Set when the clock was paused (the player was away): the clock stays where it was until they are back. */
+  pausedAt?: number;
   marks?: SavedMarks;
   /** Was on the race screens (reload goes back to them). */
   active: boolean;
@@ -106,7 +108,8 @@ export function loadRace(now = Date.now()): SavedRace | undefined {
   const started = isInt(r.startedAt) && r.startedAt > 0 && r.startedAt <= now + 60_000 ? r.startedAt : undefined;
   const active = r.active === true;
   if (!puzzle || !snapshot || !started) return { active, savedAt: r.savedAt };
-  return { puzzle, snapshot, startedAt: started, marks: cleanMarks(r.marks), active, savedAt: r.savedAt };
+  const paused = isInt(r.pausedAt) && r.pausedAt >= started && r.pausedAt <= now + 60_000 ? r.pausedAt : undefined;
+  return { puzzle, snapshot, startedAt: started, ...(paused !== undefined ? { pausedAt: paused } : {}), marks: cleanMarks(r.marks), active, savedAt: r.savedAt };
 }
 
 export function saveRace(race: SavedRace): void {

@@ -71,6 +71,10 @@ the shared board and see a stopwatch next to the name of everybody who is racing
   is on the screen and stops at the last digit; it survives a page reload (`sudokuRace` in
   localStorage holds the puzzle, digits, notes and start time). Notes and undo of the race are
   separate from those of the shared board.
+- **The clock pauses** while the race screen is out of sight: in another tab or app
+  (`visibilitychange`, `pagehide`), or while the player is on the shared board of a room. It goes
+  on from where it was (`RaceService.pause`/`resume`; `pausedAt` in `sudokuRace`, so a reload does not
+  count the time away either).
 - **The time** is the clock plus 30 seconds per mistake (`raceScore`). Players can play a
   puzzle again; the server keeps one time per player and puzzle, the best.
 - **The server** (`sudoku.racetimes.ts`, `api/src/functions/racetimes.ts`): the times are kept in
