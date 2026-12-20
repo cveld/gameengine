@@ -36,6 +36,9 @@ test("puzzles are identified by size, difficulty and number, and their seeds nev
   // Everybody gets the same digits.
   const a = new Round(1, race.puzzleSeed(ref), "easy", "check", 9), b = new Round(7, race.puzzleSeed(ref), "easy", "check", 9);
   assert.deepEqual(a.puzzle.givens, b.puzzle.givens);
+  assert.deepEqual(race.parseSetId("9-hard"), { size: 9, difficulty: "hard" });
+  assert.equal(race.setId({ size: 6, difficulty: "easy" }), "6-easy");
+  for (const bad of ["9-hard-01", "9", "7-easy", "9-x", undefined]) assert.equal(race.parseSetId(bad), undefined, String(bad));
   assert.deepEqual(race.nextPuzzle({ ...ref, number: 12 }), { ...ref, number: 1 }, "wraps around");
 });
 

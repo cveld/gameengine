@@ -7,7 +7,7 @@ import { readJson, writeJson } from "@/engine/storage";
 import { cornerSlot, DIFFICULTIES, RULE_MODES, SIZES, type Difficulty, type Round, type RuleMode, type Size } from "./sudoku.logic";
 import { SERIES_LENGTHS, START_MODES, type SeriesLength, type Setup, type StartMode } from "./sudoku.series";
 import { clearRace, clearSession, loadRace, loadSession, saveRace, saveSession, type MarkRecord, type SavedMarks, type SavedSession } from "./sudoku.session";
-import { formatTime, nextPuzzle, parsePuzzleId, puzzleId, puzzleSet, RACE_PENALTY_MS, raceScore, SET_SIZES, type Board, type PuzzleRef, type SetSummary } from "./sudoku.race";
+import { formatTime, nextPuzzle, parsePuzzleId, parseSetId, puzzleId, puzzleSet, setId, RACE_PENALTY_MS, raceScore, SET_SIZES, type Board, type PuzzleRef, type SetRef, type SetSummary } from "./sudoku.race";
 import type { RaceStatus } from "./sudoku.wire";
 import { RaceService } from "./sudoku.raceservice";
 import { fetchBoard, fetchSummary, flushPending, loadBests, playerId } from "./sudoku.racetimes";
@@ -140,6 +140,8 @@ export class SudokuGame extends PageElement {
   /** The best times of a puzzle, shown over the choice of puzzles. */
   /** A puzzle somebody shared a link to; it starts as soon as there is a name. */
   @state() private invited?: PuzzleRef;
+  /** Or a set of puzzles: the link opens the choice of puzzles on that set. */
+  @state() private invitedSet?: SetRef;
   /** The room of the shared link, if it had one. */
   @state() private invitedRoom?: string;
   /** Sharing a puzzle: put our room in the link too (only offered in a room). */
@@ -240,9 +242,10 @@ export class SudokuGame extends PageElement {
   private syncWithUrl = () => {
     // A shared puzzle (/sudoku?race=6-easy-03): race it as soon as we know the name.
     const params = new URLSearchParams(window.location.search);
-    const shared = parsePuzzleId(params.get("race"));
-    if (shared) {
+    const shared = parsePuzzleId(params.get("race")), sharedSet = shared ? undefined : parseSetId(params.get("race"));
+    if (shared || sharedSet) {
       this.invited = shared;
+      this.invitedSet = sharedSet;
       // The link may bring us into the room of whoever shared it.
       const room = params.get("room")?.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").substring(0, 8);
       this.invitedRoom = room || undefined;
@@ -715,10 +718,11 @@ export class SudokuGame extends PageElement {
 
   /** Starts the puzzle of a shared link (and takes the link out of the address, so that a reload does not restart it). */
   private startInvited() {
-    const ref = this.invited;
-    if (!ref || !this.name.trim()) return;
+    const ref = this.invited, set = this.invitedSet;
+    if ((!ref && !set) || !this.name.trim()) return;
     const room = this.invitedRoom;
     this.invited = undefined;
+    this.invitedSet = undefined;
     this.invitedRoom = undefined;
     const url = new URL(window.location.href);
     url.searchParams.delete("race");
@@ -728,15 +732,26 @@ export class SudokuGame extends PageElement {
       this.join();
     }
     this.openRace();
-    // The same puzzle that was in progress goes on; anything else starts fresh.
     const current = this.raceGame.puzzle;
-    if (!current || puzzleId(current) !== puzzleId(ref) || this.raceGame.result) this.startPuzzle(ref);
+    if (set) {
+      // The choice of puzzles of that set; a puzzle that is being played is not thrown away for it.
+      [this.setSize, this.setDifficulty] = [set.size, set.difficulty];
+      if (!current || this.raceGame.result) {
+        this.raceGame.stop();
+        this.raceMarks.clear();
+        this.raceUndo.clear();
+        this.loadSummary();
+      }
+      return;
+    }
+    // The same puzzle that was in progress goes on; anything else starts fresh.
+    if (ref && (!current || puzzleId(current) !== puzzleId(ref) || this.raceGame.result)) this.startPuzzle(ref);
   }
 
-  private raceLink(ref: PuzzleRef): string {
+  private raceLink(what: string): string {
     const url = new URL(window.location.href);
     url.search = "";
-    url.searchParams.set("race", puzzleId(ref));
+    url.searchParams.set("race", what);
     if (this.joined && this.shareRoom) url.searchParams.set("room", this.roomCode);
     return url.toString();
   }
@@ -752,8 +767,16 @@ export class SudokuGame extends PageElement {
   }
 
   /** Shares a link that opens straight into a race of this puzzle: the share sheet of the phone, or the clipboard. */
-  private async shareRace(ref: PuzzleRef) {
-    const url = this.raceLink(ref), text = `Race me on this Sudoku: ${this.puzzleLabel(ref)}`;
+  private shareRace(ref: PuzzleRef) {
+    return this.shareLink(this.raceLink(puzzleId(ref)), `Race me on this Sudoku: ${this.puzzleLabel(ref)}`);
+  }
+
+  /** The race page itself: the choice of puzzles of the set on show. */
+  private shareSet() {
+    return this.shareLink(this.raceLink(setId({ size: this.setSize, difficulty: this.setDifficulty })), `Race the clock on Sudoku: ${sizeLabel(this.setSize)} ${titleCase(this.setDifficulty)} puzzles`);
+  }
+
+  private async shareLink(url: string, text: string) {
     try {
       if (typeof navigator.share === "function") {
         await navigator.share({ title: "Sudoku race", text, url });
@@ -947,9 +970,9 @@ export class SudokuGame extends PageElement {
           <h1 class="mb-0">Multiplayer Sudoku</h1>
           <a href="/" class="btn btn-outline-secondary btn-sm">Back to home</a>
         </div>
-        ${this.invited ? html`
+        ${this.invited || this.invitedSet ? html`
           <div class="alert alert-primary d-flex align-items-center gap-2 flex-wrap" id="sudokuInvite">
-            <span class="flex-grow-1"><i class="bi bi-stopwatch"></i> You are invited to race <strong>${this.puzzleLabel(this.invited)}</strong>${this.invitedRoom ? html`, in room <strong>${this.invitedRoom}</strong>` : nothing}. Enter your name to start.</span>
+            <span class="flex-grow-1"><i class="bi bi-stopwatch"></i> You are invited to race <strong>${this.invited ? this.puzzleLabel(this.invited) : this.invitedSet ? `the ${sizeLabel(this.invitedSet.size)} ${titleCase(this.invitedSet.difficulty)} puzzles` : ""}</strong>${this.invitedRoom ? html`, in room <strong>${this.invitedRoom}</strong>` : nothing}. Enter your name to start.</span>
             <button class="btn btn-primary" id="sudokuInviteStart" ?disabled=${!named} @click=${() => this.startInvited()}>Start race</button>
           </div>` : nothing}
         <div class="row g-4">
@@ -959,7 +982,7 @@ export class SudokuGame extends PageElement {
                 <label for="sudokuName" class="form-label">Your name</label>
                 <input id="sudokuName" class="form-control mb-1" .value=${this.name} placeholder="Name" maxlength="20" autofocus
                        @input=${(e: InputEvent) => (this.name = (e.target as HTMLInputElement).value)}
-                       @keyup=${(e: KeyboardEvent) => e.key === "Enter" && (this.invited ? this.startInvited() : this.roomCode && this.join())}>
+                       @keyup=${(e: KeyboardEvent) => e.key === "Enter" && (this.invited || this.invitedSet ? this.startInvited() : this.roomCode && this.join())}>
                 ${this.recent.length ? html`
                   <div class="d-flex flex-wrap gap-1">
                     ${this.recent.map(p => html`<button type="button" class="btn btn-sm btn-outline-secondary" @click=${() => (this.name = p)}>${p}</button>`)}
@@ -1447,6 +1470,8 @@ export class SudokuGame extends PageElement {
             })}
           </ol>
           <p class="form-text mt-0">Big time: your best. Below it: the best time of everybody and whose it is.${this.summary ? "" : " Loading the best times…"}</p>
+          ${this.shareRoomBox()}
+          <button class="btn btn-outline-primary w-100" id="sudokuPickShare" @click=${() => this.shareSet()}><i class="bi ${this.raceShared ? "bi-check2" : "bi-share"}"></i> ${this.raceShared ? "Link copied" : "Share this page"}</button>
           <button class="btn btn-link w-100" id="sudokuPickBack" @click=${() => this.closeRace()}>${this.joined ? "Back to the shared board" : "Back to the lobby"}</button>
         </div></div>
       </main>`;

@@ -35,6 +35,19 @@ export function puzzleSeed(p: PuzzleRef): number {
   return deriveSeed(0x5d0c000 + p.size * 16 + DIFFICULTIES.indexOf(p.difficulty), p.number);
 }
 
+/** A set of puzzles: a grid size and a difficulty ("9-easy"). */
+export interface SetRef {
+  size: Size;
+  difficulty: Difficulty;
+}
+
+export const setId = (s: SetRef): string => `${s.size}-${s.difficulty}`;
+
+export function parseSetId(id: unknown): SetRef | undefined {
+  const m = typeof id === "string" ? /^(6|9)-(easy|medium|hard)$/.exec(id) : null;
+  return m && isSize(Number(m[1])) && isDifficulty(m[2]) ? { size: Number(m[1]) as Size, difficulty: m[2] } : undefined;
+}
+
 /** The puzzles of one set, in order. */
 export const puzzleSet = (size: Size, difficulty: Difficulty): PuzzleRef[] =>
   Array.from({ length: PUZZLES_PER_SET }, (_, i) => ({ size, difficulty, number: i + 1 }));

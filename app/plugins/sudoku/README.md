@@ -91,7 +91,8 @@ the shared board and see a stopwatch next to the name of everybody who is racing
 - **Sharing a puzzle**: "Share this puzzle" (in the race menu and on the list of best times of a
   puzzle) shares `/sudoku?race=6-easy-03` (in a room with the box "Invite to room ABCD too", on by default,
   `&room=ABCD` is added: the invited player then joins that room as well, racing, and can go back to its
-  shared board) through the share sheet of the phone
+  shared board; the race page itself has "Share this page", with `race=9-hard`, which opens the choice
+  of puzzles of that set) through the share sheet of the phone
   (`navigator.share`), or copies it. The link goes straight into a race of that puzzle: with a known
   name at once (the same puzzle that was in progress just goes on), otherwise the lobby asks for a
   name first ("You are invited to race ..."). The `race` parameter is removed from the address when

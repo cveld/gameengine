@@ -330,4 +330,32 @@ test("sudoku race: a shared link can bring the invited player into the room as w
   for (const p of [host, guest]) await p.context().close();
 });
 
+test("sudoku race: the race page can be shared too, and its link opens the choice of puzzles of that set", { skip }, async () => {
+  const ann = await open("Ann");
+  await ann.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await ann.click("#sudokuRaceOpen");
+  await ann.waitForSelector("#sudokuPicker");
+  await ann.click('#sudokuSetSize [data-value="9"]');
+  await ann.click('#sudokuSetDifficulty [data-value="hard"]');
+  assert.equal(await ann.locator("#sudokuShareRoom").count(), 0, "no room, nothing to take along");
+  await ann.click("#sudokuPickShare");
+  await ann.waitForFunction(() => document.querySelector("#sudokuPickShare")?.textContent.includes("copied"));
+  const link = new URL(await ann.evaluate(() => navigator.clipboard.readText()));
+  assert.equal(link.pathname, "/sudoku");
+  assert.equal(link.searchParams.get("race"), "9-hard");
+
+  const bob = await page({ viewport: { width: 400, height: 800 } });
+  await mockApi(bob);
+  await bob.goto(link.toString());
+  await bob.waitForSelector("#sudokuInvite");
+  assert.ok((await bob.textContent("#sudokuInvite")).includes("9×9 Hard puzzles"));
+  await bob.fill("#sudokuName", "Bob");
+  await bob.press("#sudokuName", "Enter");
+  await bob.waitForSelector("#sudokuPicker");
+  assert.equal(await bob.getAttribute('#sudokuSetSize [data-value="9"]', "aria-pressed"), "true");
+  assert.equal(await bob.getAttribute('#sudokuSetDifficulty [data-value="hard"]', "aria-pressed"), "true");
+  assert.equal(new URL(bob.url()).searchParams.get("race"), null);
+  for (const p of [ann, bob]) await p.context().close();
+});
+
 finish();
