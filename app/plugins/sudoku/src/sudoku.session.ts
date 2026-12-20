@@ -3,8 +3,9 @@
 // puzzle in the same room: same player identity, same progress, same notes.
 import { readJson, writeJson } from "@/engine/storage";
 import type { Snapshot } from "./sudoku.logic";
+import { parsePuzzleId } from "./sudoku.race";
 import { isPhase, type Phase, type RoundSpec } from "./sudoku.series";
-import { cleanPlayer, cleanRace, cleanResults, cleanScoresFrom, cleanSnapshot, cleanSpec, isId, isInt, MAX_NAME_LENGTH, raceToWire, resultsToWire, type SudokuPlayer, type SyncPayload } from "./sudoku.wire";
+import { cleanPlayer, cleanResults, cleanScoresFrom, cleanSnapshot, cleanSpec, isId, isInt, MAX_NAME_LENGTH, resultsToWire, type SudokuPlayer, type SyncPayload } from "./sudoku.wire";
 
 /** Private marks per cell: [cell, corner digits, centre digits, colour indexes]. */
 export type MarkRecord = [cell: number, corner: number[], centre: number[], colours: number[]];
@@ -31,9 +32,6 @@ export interface SavedSession {
   results: SyncPayload["results"];
   /** Scores count from this puzzle number on. */
   scoresFrom: number;
-  /** Race: the finished puzzles, and when the timer of the current one started. */
-  race: NonNullable<SyncPayload["raceResults"]>;
-  raceStart?: number;
   marks?: SavedMarks;
   savedAt: number;
 }
@@ -72,8 +70,7 @@ export function loadSession(now = Date.now()): SavedSession | undefined {
   return {
     room: s.room, name: s.name.trim().substring(0, MAX_NAME_LENGTH), clientId: s.clientId, joinedAt: s.joinedAt,
     round, snapshot, players, phase: isPhase(s.phase) ? s.phase : "playing", epoch, ready: s.ready === true,
-    results: resultsToWire(cleanResults(s.results)), scoresFrom: cleanScoresFrom(s.scoresFrom), race: raceToWire(cleanRace(s.race)),
-    raceStart: isInt(s.raceStart) && s.raceStart > 0 && s.raceStart <= now + 60_000 ? s.raceStart : undefined, marks: cleanMarks(s.marks), savedAt: s.savedAt
+    results: resultsToWire(cleanResults(s.results)), scoresFrom: cleanScoresFrom(s.scoresFrom), marks: cleanMarks(s.marks), savedAt: s.savedAt
   };
 }
 
@@ -83,4 +80,39 @@ export function saveSession(session: SavedSession): void {
 
 export function clearSession(): void {
   writeJson(KEY, null);
+}
+
+// --- A race in progress -----------------------------------------------------------------------
+
+/** The race screen this browser was on: the puzzle being played (with its digits and clock), or none yet (the choice of puzzles). */
+export interface SavedRace {
+  puzzle?: string;
+  snapshot?: Snapshot;
+  /** When the clock of the puzzle started (it keeps running while the page is away). */
+  startedAt?: number;
+  marks?: SavedMarks;
+  /** Was on the race screens (reload goes back to them). */
+  active: boolean;
+  savedAt: number;
+}
+
+const RACE_KEY = "sudokuRace";
+
+export function loadRace(now = Date.now()): SavedRace | undefined {
+  const r = readJson<Partial<SavedRace> | null>(RACE_KEY, null);
+  if (!r || typeof r !== "object" || !isInt(r.savedAt) || now - r.savedAt > SESSION_MAX_AGE_MS || r.savedAt > now + 60_000) return undefined;
+  const puzzle = parsePuzzleId(r.puzzle) ? (r.puzzle as string) : undefined;
+  const snapshot = cleanSnapshot(r.snapshot);
+  const started = isInt(r.startedAt) && r.startedAt > 0 && r.startedAt <= now + 60_000 ? r.startedAt : undefined;
+  const active = r.active === true;
+  if (!puzzle || !snapshot || !started) return { active, savedAt: r.savedAt };
+  return { puzzle, snapshot, startedAt: started, marks: cleanMarks(r.marks), active, savedAt: r.savedAt };
+}
+
+export function saveRace(race: SavedRace): void {
+  writeJson(RACE_KEY, race);
+}
+
+export function clearRace(): void {
+  writeJson(RACE_KEY, null);
 }

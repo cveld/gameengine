@@ -24,7 +24,7 @@ export interface Setup {
   seriesTotal: SeriesLength;
   difficulty: Difficulty;
   mode: RuleMode;
-  /** A race: everybody solves the same puzzle on their own board, and the time (plus mistakes) counts. */
+  /** A race puzzle: played alone against the clock (never sent to a room, see sudoku.race.ts). */
   race?: boolean;
 }
 
@@ -79,6 +79,8 @@ export interface Member {
   clientId: string;
   joinedAt: number;
   ready?: boolean;
+  /** Racing instead of playing the shared board: not counted for the ready check. */
+  racing?: boolean;
 }
 
 /** The oldest member decides when the countdown starts or stops (and takes over when it leaves). */
@@ -135,48 +137,4 @@ export function totals(results: Results, current?: { index: number; scores: read
 export function totalsFrom(results: Results, from: number, current?: { index: number; scores: readonly Score[] }): Map<string, number> {
   const kept = Object.fromEntries(Object.entries(results).filter(([n]) => Number(n) >= from));
   return totals(kept, current && current.index >= from ? current : undefined);
-}
-
-// --- Races ----------------------------------------------------------------------------
-
-/** Every mistake adds this much to a race time. */
-export const RACE_PENALTY_MS = 30_000;
-
-/** A finished race puzzle of one player. */
-export interface RaceEntry {
-  /** Milliseconds from the start of the puzzle (on that player's screen) to the last digit. */
-  ms: number;
-  mistakes: number;
-}
-
-/** Race puzzle number `n` -> player -> result. */
-export type RaceResults = Record<number, Record<string, RaceEntry>>;
-
-/** What a race result is ranked on: the time plus a penalty for every mistake. */
-export const raceScore = (e: RaceEntry): number => e.ms + e.mistakes * RACE_PENALTY_MS;
-
-/** Stores a result; a player's first result for a puzzle stays (it cannot be improved afterwards). */
-export function recordRace(results: RaceResults, n: number, clientId: string, entry: RaceEntry): boolean {
-  const row = (results[n] ??= {});
-  if (row[clientId]) return false;
-  row[clientId] = entry;
-  return true;
-}
-
-export function mergeRace(into: RaceResults, from: RaceResults): void {
-  for (const [n, row] of Object.entries(from)) for (const [id, entry] of Object.entries(row)) recordRace(into, Number(n), id, entry);
-}
-
-/** The finished players of one puzzle, best first. */
-export function rankRace(row: Record<string, RaceEntry> | undefined): { clientId: string; entry: RaceEntry; score: number }[] {
-  return Object.entries(row ?? {}).map(([clientId, entry]) => ({ clientId, entry, score: raceScore(entry) }))
-    .sort((a, b) => a.score - b.score || a.entry.ms - b.entry.ms || (a.clientId < b.clientId ? -1 : 1));
-}
-
-/** 83000 -> "1:23", 3 723 000 -> "1:02:03". */
-export function formatTime(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const s = String(total % 60).padStart(2, "0");
-  const m = Math.floor(total / 60) % 60, h = Math.floor(total / 3600);
-  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }

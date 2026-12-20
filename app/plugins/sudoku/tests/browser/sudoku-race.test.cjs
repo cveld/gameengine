@@ -1,0 +1,179 @@
+// Races: a fixed set of puzzles played alone against the clock, the best times on the server (replaced
+// here by an in-memory stand-in), and switching between the shared board and a race in a room.
+// Browser test (run `npm run build` first, then `npm run test:browser`).
+const browserSuite = require("../../../../tests/helpers/browser-suite.cjs");
+const { test, assert, page, site, skip, finish } = browserSuite();
+
+const API = "https://func-gameengine-highscores.azurewebsites.net/api/racetimes";
+/** puzzle -> player id -> { name, ms, mistakes, score } */
+const server = new Map();
+const posts = [];
+const PENALTY = 30000;
+const ranked = puzzle => [...(server.get(puzzle) ?? new Map()).entries()].map(([id, e]) => ({ id, ...e })).sort((a, b) => a.score - b.score || a.ms - b.ms);
+const view = (e, player) => ({ name: e.name, ms: e.ms, mistakes: e.mistakes, score: e.score, ...(e.id === player ? { mine: true } : {}) });
+const board = (puzzle, player) => {
+  const rows = ranked(puzzle), at = rows.findIndex(r => r.id === player);
+  return { puzzle, count: rows.length, rows: rows.slice(0, 20).map(r => view(r, player)), ...(at >= 0 ? { rank: at + 1 } : {}) };
+};
+/** Answers the race times calls of one page from `server`. */
+const mockApi = p => p.route(`${API}**`, async route => {
+  const req = route.request(), url = new URL(req.url());
+  const headers = { "access-control-allow-origin": "*", "content-type": "application/json" };
+  if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+  const player = url.searchParams.get("player");
+  if (req.method() === "GET" && url.searchParams.get("puzzle")) return route.fulfill({ headers, body: JSON.stringify(board(url.searchParams.get("puzzle"), player)) });
+  if (req.method() === "GET") {
+    const category = url.searchParams.get("category");
+    const numbers = Array.from({ length: 12 }, (_, i) => {
+      const id = `${category}-${String(i + 1).padStart(2, "0")}`, rows = ranked(id), own = rows.find(r => r.id === player);
+      return { number: i + 1, count: rows.length, ...(rows[0] ? { best: view(rows[0], player) } : {}), ...(own ? { own: view(own, player) } : {}) };
+    });
+    return route.fulfill({ headers, body: JSON.stringify({ category, numbers }) });
+  }
+  const body = JSON.parse(req.postData());
+  posts.push(body);
+  const rows = server.get(body.puzzle) ?? new Map();
+  server.set(body.puzzle, rows);
+  const score = body.ms + body.mistakes * PENALTY, old = rows.get(body.playerId);
+  const improved = !old || score < old.score;
+  if (improved) rows.set(body.playerId, { name: body.name, ms: body.ms, mistakes: body.mistakes, score });
+  return route.fulfill({ status: improved ? 201 : 200, headers, body: JSON.stringify({ improved, ...board(body.puzzle, body.playerId) }) });
+});
+
+const open = async (name, options = {}) => {
+  const p = await page({ viewport: { width: 1100, height: 800 }, ...options });
+  await mockApi(p);
+  await p.goto(`${site.origin}/sudoku`);
+  await p.fill("#sudokuName", name);
+  return p;
+};
+const solve = p => p.evaluate(() => {
+  const game = document.querySelector("sudoku-game"), r = game.sudoku.round;
+  for (let c = 0; c < r.cells; c++) if (!r.isLocked(c)) game.sudoku.fill(c, r.puzzle.solution[c]);
+});
+const mistake = p => p.evaluate(() => {
+  const game = document.querySelector("sudoku-game"), r = game.sudoku.round;
+  const cell = [...Array(r.cells).keys()].find(c => !r.isLocked(c));
+  game.sudoku.fill(cell, (r.puzzle.solution[cell] % r.size) + 1);
+});
+const pick = async (p, size, difficulty, number) => {
+  await p.click(`#sudokuSetSize [data-value="${size}"]`);
+  await p.click(`#sudokuSetDifficulty [data-value="${difficulty}"]`);
+  await p.click(`.sdk-puzzle[data-number="${number}"]`);
+  await p.waitForSelector(`.sdk-board[data-size='${size}']`);
+};
+const digits = p => p.$$eval(".sdk-cell .sdk-digit", cells => cells.map(c => c.textContent).join(""));
+
+test("sudoku race: pick a puzzle, play against the clock, the time goes to the server, and again", { skip }, async () => {
+  const ann = await open("Ann");
+  await ann.click("#sudokuRaceOpen");
+  await ann.waitForSelector("#sudokuPicker");
+  assert.equal(await ann.locator(".sdk-puzzle").count(), 12, "a set has twelve puzzles");
+  await pick(ann, 6, "easy", 3);
+  assert.ok((await ann.textContent("#sudokuRaceChip")).includes("6×6 Easy #3"));
+  assert.equal(await ann.locator(".sdk-controls").count(), 1);
+  await ann.waitForFunction(() => /^0:0[1-9]/.test(document.querySelector("#sudokuClock").textContent.trim()), null, { timeout: 5000 });
+
+  // A reload goes on with the same puzzle and the same digits.
+  await ann.evaluate(() => {
+    const game = document.querySelector("sudoku-game"), r = game.sudoku.round;
+    const cell = [...Array(r.cells).keys()].find(c => !r.isLocked(c));
+    game.sudoku.fill(cell, r.puzzle.solution[cell]);
+  });
+  const before = await digits(ann);
+  await ann.reload();
+  await ann.waitForSelector(".sdk-board[data-size='6']");
+  assert.equal(await digits(ann), before);
+  assert.ok((await ann.textContent("#sudokuRaceChip")).includes("#3"));
+
+  // One mistake costs 30 seconds; finishing sends the time.
+  await mistake(ann);
+  await solve(ann);
+  await ann.waitForSelector("#sudokuDone");
+  await ann.waitForSelector("#sudokuRaceBoard li.mine");
+  assert.equal(posts.length, 1);
+  assert.deepEqual([posts[0].puzzle, posts[0].name, posts[0].mistakes], ["6-easy-03", "Ann", 1]);
+  assert.ok((await ann.textContent("#sudokuResult")).includes("1 × 30 s"));
+  assert.ok((await ann.textContent("#sudokuRank")).includes("number 1 of 1"));
+  assert.ok((await ann.textContent("#sudokuBanner")).includes("Solved"));
+  const givens = p => p.evaluate(() => document.querySelector("sudoku-game").sudoku.round.puzzle.givens.join(""));
+  const annGivens = await givens(ann);
+
+  // A second player races the same puzzle, without a mistake, and is ahead of Ann's time with a mistake.
+  const gus = await open("Gus");
+  await gus.click("#sudokuRaceOpen");
+  await gus.click('#sudokuSetSize [data-value="6"]');
+  await gus.click('#sudokuSetDifficulty [data-value="easy"]');
+  await gus.waitForFunction(() => document.querySelector('.sdk-puzzle[data-number="3"] small')?.textContent.includes("Ann"));
+  await gus.click('.sdk-puzzle[data-number="3"]');
+  await gus.waitForSelector(".sdk-board[data-size='6']");
+  assert.equal(await givens(gus), annGivens, "the same puzzle for everybody");
+  await solve(gus);
+  await gus.waitForSelector("#sudokuRank");
+  assert.ok((await gus.textContent("#sudokuRank")).includes("number 1 of 2"), "ranked on time plus mistakes");
+  assert.equal(await gus.locator("#sudokuRaceBoard li").count(), 2);
+
+  // Ann plays it again, without a mistake this time: her better time replaces the old one, still one time per player.
+  await ann.click("#sudokuRaceRetry");
+  await ann.waitForSelector(".sdk-controls");
+  assert.equal(await givens(ann), annGivens, "the same puzzle again");
+  await solve(ann);
+  await ann.waitForSelector("#sudokuRank");
+  assert.equal(posts.length, 3);
+  assert.equal(server.get("6-easy-03").size, 2, "one time per player and puzzle");
+  assert.equal(posts[2].mistakes, 0);
+
+  // The best times of a puzzle can be looked at without playing it.
+  await gus.click("#sudokuRacePick");
+  await gus.waitForSelector("#sudokuPicker");
+  await gus.click('[data-board="3"]');
+  await gus.waitForFunction(() => document.querySelectorAll("#sudokuBoardList li").length === 2);
+  await gus.click("#sudokuBoardClose");
+  await gus.waitForSelector("#sudokuPuzzles");
+  await gus.click("#sudokuPickBack");
+  await gus.waitForSelector("#sudokuRaceOpen");
+  for (const p of [ann, gus]) await p.context().close();
+});
+
+test("sudoku race: in a room one player races while the others play the shared board", { skip }, async () => {
+  const host = await open("Hana");
+  await host.click("#sudokuCreate");
+  await host.waitForSelector(".sdk-board[data-size='9']");
+  const guest = await open("Gus");
+  await guest.waitForSelector("#sudokuGames .sdk-join:not([disabled])", { timeout: 15000 });
+  await guest.click("#sudokuGames .sdk-join");
+  await guest.waitForSelector(".sdk-board[data-size='9']");
+  for (const p of [host, guest]) await p.waitForFunction(() => document.querySelectorAll(".sdk-strip li").length === 2);
+  const coop = await host.getAttribute(".sdk-board", "data-round");
+
+  await host.click("#sudokuMenu");
+  await host.click("#sudokuRace");
+  await host.waitForSelector("#sudokuPicker");
+  await guest.waitForSelector('.sdk-strip li[data-player="Hana"] .sdk-racing');
+  await pick(host, 6, "medium", 1);
+  assert.equal(await guest.getAttribute(".sdk-board", "data-round"), coop, "the others stay on the shared board");
+
+  // The others go on playing meanwhile.
+  await guest.evaluate(() => {
+    const game = document.querySelector("sudoku-game"), r = game.sudoku.round;
+    const cell = [...Array(r.cells).keys()].find(c => !r.isLocked(c));
+    game.sudoku.fill(cell, r.puzzle.solution[cell]);
+  });
+  await guest.waitForTimeout(300);
+
+  // Back to the shared board: the same puzzle, with what the others filled in, and the flag is gone.
+  await host.click("#sudokuMenu");
+  await host.click("#sudokuBackToRoom");
+  await host.waitForSelector(".sdk-board[data-size='9']");
+  assert.equal(await host.getAttribute(".sdk-board", "data-round"), coop);
+  assert.equal(await digits(host), await digits(guest), "the shared board went on");
+  await guest.waitForFunction(() => !document.querySelector(".sdk-racing"));
+  // And the race is still there, with its clock running.
+  await host.click("#sudokuMenu");
+  await host.click("#sudokuRace");
+  await host.waitForSelector(".sdk-board[data-size='6']");
+  assert.ok((await host.textContent("#sudokuRaceChip")).includes("#1"));
+  for (const p of [host, guest]) await p.context().close();
+});
+
+finish();

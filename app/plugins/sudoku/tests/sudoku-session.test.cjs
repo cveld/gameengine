@@ -25,8 +25,8 @@ const good = () => {
   return {
     room: "ABCD", name: "Carl", clientId: "me", joinedAt: NOW - 1000,
     round: { n: 3, seed: 99, difficulty: "hard", mode: "free", size: 6, start: "together", seriesTotal: 5, seriesIndex: 2, seriesSeed: 1234 },
-    snapshot: round.snapshot(), phase: "playing", epoch: 3, ready: false, results: [[1, [["me", 120], ["you", 80]]]], scoresFrom: 2, race: [[3, [["me", 95000, 1]]]], raceStart: NOW - 5000,
-    players: [{ clientId: "me", name: "Carl", joinedAt: NOW - 1000, ready: false }, { clientId: "you", name: "Dee", joinedAt: NOW - 900, ready: true }],
+    snapshot: round.snapshot(), phase: "playing", epoch: 3, ready: false, results: [[1, [["me", 120], ["you", 80]]]], scoresFrom: 2,
+    players: [{ clientId: "me", name: "Carl", joinedAt: NOW - 1000, ready: false, racing: false }, { clientId: "you", name: "Dee", joinedAt: NOW - 900, ready: true, racing: false }],
     marks: { round: "3:99", cells: [[4, [1, 3], [2], [0, 5]]] }, savedAt: NOW - 10
   };
 };
@@ -40,6 +40,35 @@ test("a saved session is restored as it was saved", () => {
   assert.deepEqual(session.loadSession(NOW), saved);
   session.clearSession();
   assert.equal(session.loadSession(NOW), undefined);
+});
+
+test("the race in progress is saved and validated", () => {
+  store.clear();
+  assert.equal(session.loadRace(NOW), undefined);
+  const snapshot = good().snapshot;
+  const saved = { puzzle: "9-easy-03", snapshot, startedAt: NOW - 60_000, marks: { round: "1:5", cells: [[4, [1], [], []]] }, active: true, savedAt: NOW - 10 };
+  session.saveRace(saved);
+  assert.deepEqual(session.loadRace(NOW), saved);
+  // Without a puzzle in progress only the screen we were on is kept.
+  session.saveRace({ active: true, savedAt: NOW - 10 });
+  assert.deepEqual(session.loadRace(NOW), { active: true, savedAt: NOW - 10 });
+  session.saveRace({ ...saved, puzzle: "9-easy-99" });
+  assert.deepEqual(session.loadRace(NOW), { active: true, savedAt: NOW - 10 }, "an unknown puzzle is no puzzle");
+  session.saveRace({ ...saved, startedAt: NOW + 1e9 });
+  assert.equal(session.loadRace(NOW).puzzle, undefined, "a clock that starts in the future is dropped");
+  session.saveRace({ ...saved, savedAt: NOW - 25 * 3600_000 });
+  assert.equal(session.loadRace(NOW), undefined, "a day old");
+  store.set("sudokuRace", "{{{");
+  assert.equal(session.loadRace(NOW), undefined);
+  session.clearRace();
+  assert.equal(session.loadRace(NOW), undefined);
+});
+
+test("a player that is racing says so, and it defaults to not racing", () => {
+  const p = { clientId: "a", name: "Ann", joinedAt: 1 };
+  assert.equal(wire.cleanPlayer(p).racing, false);
+  assert.equal(wire.cleanPlayer({ ...p, racing: true }).racing, true);
+  assert.equal(wire.cleanPlayer({ ...p, racing: "yes" }).racing, false);
 });
 
 test("stale, malformed or tampered sessions are ignored", () => {
@@ -92,13 +121,12 @@ test("rounds and payloads from other clients are validated; missing fields mean 
 test("series results and lobby announcements are validated", () => {
   assert.deepEqual(wire.cleanResults([[1, [["a", 120], ["b", 3]]], [2, [["a", -5], [7, 1]]], [0, []], [1e6 + 1, []], "x"]), { 1: { a: 120, b: 3 }, 2: {} });
   assert.deepEqual(wire.cleanResults("nope"), {});
-  const game = { code: "AB12", host: "Carl", size: 6, start: "together", seriesTotal: 5, seriesIndex: 2, difficulty: "easy", mode: "free", players: 3, phase: "waiting", open: true, race: false };
+  const game = { code: "AB12", host: "Carl", size: 6, start: "together", seriesTotal: 5, seriesIndex: 2, difficulty: "easy", mode: "free", players: 3, phase: "waiting", open: true };
   assert.deepEqual(wire.cleanLobbyGame(game), game);
   for (const bad of [{ code: "ab 12" }, { size: 7 }, { start: "x" }, { seriesTotal: 2 }, { seriesIndex: 9 }, { players: -1 }, { phase: "done" }, { mode: "x" }]) {
     assert.equal(wire.cleanLobbyGame({ ...game, ...bad }), undefined, JSON.stringify(bad));
   }
   assert.equal(wire.cleanLobbyGame({ ...game, open: "yes" }).open, false);
-  assert.equal(wire.cleanLobbyGame({ ...game, race: true }).race, true);
 });
 
 test("the puzzle number scores count from is validated", () => {

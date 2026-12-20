@@ -47,6 +47,15 @@ request are not visible to `main`.
 The run summary (Actions run page) states whether the dependencies and the API
 were reused.
 
+## What the Highscores Function App stores
+
+Besides the Flappy Muis scores (`highscores`) it keeps the Sudoku race times (`racetimes`, see
+the [Sudoku README](../app/plugins/sudoku/README.md)) in the same storage account
+(`HIGH_SCORES_STORAGE_ACCOUNT`), in the table `SudokuRaceTimes`
+(`SUDOKU_TIMES_TABLE_NAME`). The function creates the table on first use with its managed
+identity, so that identity needs the role *Storage Table Data Contributor* on the account (not only
+on the Flappy table), and `HIGH_SCORES_ALLOWED_ORIGIN` must be the origin of the site.
+
 ## Forcing a full deployment
 
 Run the workflow manually (Actions -> Azure Static Web Apps CI/CD -> Run

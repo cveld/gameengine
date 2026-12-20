@@ -1,7 +1,7 @@
 "use strict";
 
-// Races: the same puzzle on everybody's own board, ranked on time plus a penalty per mistake;
-// validation of the results that arrive from other players; the hiscores kept in this browser.
+// Races: the fixed set of puzzles, the times, the client of the race times server (with a stubbed
+// fetch) and the pure rules of the server function (api/src/racetimes-logic.ts).
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
@@ -10,77 +10,121 @@ const load = require("../../../tests/helpers/load-typescript.cjs");
 const store = new Map();
 const storage = {
   readJson: (key, fallback) => { try { return store.has(key) ? JSON.parse(store.get(key)) : fallback; } catch { return fallback; } },
-  writeJson: (key, value) => store.set(key, JSON.stringify(value))
+  writeJson: (key, value) => (value === null ? store.delete(key) : store.set(key, JSON.stringify(value))),
+  readText: key => (store.has(key) ? store.get(key) : null),
+  writeText: (key, value) => (value === null ? store.delete(key) : store.set(key, value))
 };
+let counter = 0;
+const observable = { newId: () => `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}` };
 const src = file => path.join(__dirname, "..", "src", file);
-const series = load(src("sudoku.series.ts"));
-const wire = load(src("sudoku.wire.ts"));
-const hi = load(src("sudoku.hiscores.ts"), { "@/engine/storage": storage });
+const race = load(src("sudoku.race.ts"));
+const times = load(src("sudoku.racetimes.ts"), { "@/engine/storage": storage, "@/engine/observable": observable });
+const { Round } = load(src("sudoku.logic.ts"));
+const api = load(path.join(__dirname, "..", "..", "..", "..", "api", "src", "racetimes-logic.ts"));
 
-test("a race result ranks on time plus 30 seconds per mistake; the first result of a player stays", () => {
-  assert.equal(series.raceScore({ ms: 100_000, mistakes: 2 }), 160_000);
-  const race = {};
-  assert.ok(series.recordRace(race, 4, "ann", { ms: 100_000, mistakes: 2 }));
-  assert.ok(series.recordRace(race, 4, "bob", { ms: 130_000, mistakes: 0 }));
-  assert.ok(series.recordRace(race, 4, "cy", { ms: 150_000, mistakes: 0 }));
-  assert.equal(series.recordRace(race, 4, "ann", { ms: 1, mistakes: 0 }), false, "cannot be improved afterwards");
-  assert.deepEqual(series.rankRace(race[4]).map(r => r.clientId), ["bob", "cy", "ann"], "mistakes cost time");
-  assert.deepEqual(series.rankRace(undefined), []);
-  const other = {};
-  series.mergeRace(other, race);
-  series.mergeRace(other, { 4: { ann: { ms: 5, mistakes: 0 } }, 5: { ann: { ms: 9, mistakes: 0 } } });
-  assert.equal(other[4].ann.ms, 100_000);
-  assert.equal(other[5].ann.ms, 9);
+test("puzzles are identified by size, difficulty and number, and their seeds never change", () => {
+  const ref = { size: 9, difficulty: "easy", number: 1 };
+  assert.equal(race.puzzleId(ref), "9-easy-01");
+  assert.deepEqual(race.parsePuzzleId("6-hard-12"), { size: 6, difficulty: "hard", number: 12 });
+  for (const bad of ["9-easy-13", "9-easy-00", "7-easy-01", "9-expert-01", "9-easy-1", "x", 5, undefined]) assert.equal(race.parsePuzzleId(bad), undefined, String(bad));
+  // Recorded times belong to these puzzles: if one of these changes, every old time would be for another puzzle.
+  assert.equal(race.puzzleSeed(ref), 2960892875);
+  assert.equal(race.puzzleSeed({ size: 9, difficulty: "hard", number: 12 }), 60428863);
+  assert.equal(race.puzzleSeed({ size: 6, difficulty: "medium", number: 5 }), 622816034);
+  const seeds = new Set(["6", "9"].flatMap(s => ["easy", "medium", "hard"].flatMap(d => race.puzzleSet(Number(s), d).map(p => race.puzzleSeed(p)))));
+  assert.equal(seeds.size, 2 * 3 * race.PUZZLES_PER_SET, "every puzzle has its own seed");
+  // Everybody gets the same digits.
+  const a = new Round(1, race.puzzleSeed(ref), "easy", "check", 9), b = new Round(7, race.puzzleSeed(ref), "easy", "check", 9);
+  assert.deepEqual(a.puzzle.givens, b.puzzle.givens);
+  assert.deepEqual(race.nextPuzzle({ ...ref, number: 12 }), { ...ref, number: 1 }, "wraps around");
 });
 
-test("times are shown as m:ss", () => {
-  assert.equal(series.formatTime(0), "0:00");
-  assert.equal(series.formatTime(83_999), "1:23");
-  assert.equal(series.formatTime(3_723_000), "1:02:03");
-  assert.equal(series.formatTime(-5), "0:00");
+test("a time is the clock plus 30 seconds per mistake, shown as m:ss", () => {
+  assert.equal(race.raceScore({ ms: 100_000, mistakes: 2 }), 160_000);
+  assert.ok(race.better({ ms: 130_000, mistakes: 0 }, { ms: 100_000, mistakes: 2 }), "mistakes cost time");
+  assert.ok(race.better({ ms: 100_000, mistakes: 1 }, { ms: 130_000, mistakes: 0 }), "the same score: the faster clock");
+  assert.equal(race.better({ ms: 5, mistakes: 0 }, { ms: 5, mistakes: 0 }), false);
+  assert.equal(race.formatTime(0), "0:00");
+  assert.equal(race.formatTime(83_999), "1:23");
+  assert.equal(race.formatTime(3_723_000), "1:02:03");
+  assert.equal(race.formatTime(-5), "0:00");
 });
 
-test("a race spec is one puzzle with instant check, whatever arrives", () => {
-  const spec = { n: 3, seed: 7, difficulty: "easy", mode: "free", size: 6, start: "free", seriesTotal: 5, seriesIndex: 3, seriesSeed: 9, race: true };
-  const clean = wire.cleanSpec(spec);
-  assert.deepEqual([clean.race, clean.mode, clean.seriesTotal, clean.seriesIndex], [true, "check", 1, 1]);
-  assert.equal(wire.cleanSpec({ ...spec, race: undefined }).seriesTotal, 5, "no race, no change");
-  assert.equal(wire.cleanSpec({ ...spec, race: "yes" }).race, undefined);
-  const first = series.firstSpec({ size: 9, start: "free", seriesTotal: 1, difficulty: "easy", mode: "check", race: true }, 5);
-  assert.equal(series.newGameSpec(first, { size: 6, start: "free", seriesTotal: 1, difficulty: "easy", mode: "check", race: true }, 8).race, true);
-});
-
-test("race results from other players are validated", () => {
-  const ok = wire.cleanRace([[2, [["ann", 90_000, 1], ["bob", -1, 0], ["cy", 1.5, 0], [7, 1, 1], ["dee", 1e9, 0], ["eve", 5, 1000]]], [0, []], "x"]);
-  assert.deepEqual(ok, { 2: { ann: { ms: 90_000, mistakes: 1 } } });
-  assert.deepEqual(wire.cleanRace("nope"), {});
-  assert.deepEqual(wire.raceToWire(ok), [[2, [["ann", 90_000, 1]]]]);
-  const many = {};
-  for (let n = 1; n <= 80; n++) many[n] = { a: { ms: n, mistakes: 0 } };
-  const wired = wire.raceToWire(many);
-  assert.equal(wired.length, 50);
-  assert.equal(wired[0][0], 80, "newest first");
-});
-
-test("hiscores are kept per grid and difficulty, best first, once per result", () => {
+test("this browser keeps its player id and its best times, and what could not be sent", async () => {
   store.clear();
-  assert.deepEqual(hi.loadHiscores(), []);
-  const entry = (id, name, ms, mistakes = 0, extra = {}) => ({ id, name, ms, mistakes, size: 9, difficulty: "easy", mine: false, ...extra });
-  assert.ok(hi.recordHiscore(entry("1:1:a", "Ann", 200_000)));
-  assert.ok(hi.recordHiscore(entry("1:1:b", "Bob", 150_000, 1, { mine: true })));
-  assert.ok(hi.recordHiscore(entry("2:2:a", "Ann", 400_000, 0, { size: 6 })));
-  assert.equal(hi.recordHiscore(entry("1:1:a", "Ann", 1)), false, "announced twice, stored once");
-  assert.deepEqual(hi.topHiscores(9, "easy").map(h => h.name), ["Bob", "Ann"], "150 s + 30 s beats 200 s");
-  assert.equal(hi.topHiscores(9, "easy")[0].mine, true);
-  assert.deepEqual(hi.topHiscores(9, "hard"), []);
-  assert.deepEqual(hi.hiscoreCategories(), [{ size: 9, difficulty: "easy" }, { size: 6, difficulty: "easy" }]);
-  // Only the best 20 of a category stay.
-  for (let i = 0; i < 25; i++) hi.recordHiscore(entry(`9:9:${i}`, "P" + i, 300_000 + i));
-  assert.equal(hi.topHiscores(9, "easy", 100).length, 20);
-  assert.equal(hi.recordHiscore(entry("slow", "Slow", 900_000)), false, "not good enough for a full list");
-  // Garbage in the store is dropped, not fatal.
-  store.set("sudokuHiscores", JSON.stringify([{ id: 1 }, null, { ...entry("ok", "Ok", 5), at: 1 }]));
-  assert.deepEqual(hi.loadHiscores().map(h => h.id), ["ok"]);
-  store.set("sudokuHiscores", "{{{");
-  assert.deepEqual(hi.loadHiscores(), []);
+  const id = times.playerId();
+  assert.match(id, /^[A-Za-z0-9-]{8,40}$/);
+  assert.equal(times.playerId(), id, "the same every time");
+  store.set("sudokuPlayerId", "x");
+  assert.notEqual(times.playerId(), "x", "a malformed id is replaced");
+
+  assert.ok(times.recordBest("9-easy-01", { ms: 100_000, mistakes: 0 }));
+  assert.equal(times.recordBest("9-easy-01", { ms: 120_000, mistakes: 0 }), false, "slower");
+  assert.ok(times.recordBest("9-easy-01", { ms: 90_000, mistakes: 0 }));
+  assert.deepEqual(times.loadBests(), { "9-easy-01": { ms: 90_000, mistakes: 0 } });
+  store.set("sudokuRaceBests", JSON.stringify({ "9-easy-01": { ms: 1, mistakes: 0 }, "nope": { ms: 1, mistakes: 0 }, "9-easy-02": { ms: "x" } }));
+  assert.deepEqual(Object.keys(times.loadBests()), ["9-easy-01"], "garbage is dropped");
+});
+
+test("a time is sent to the server; when that fails it is kept and sent later", async () => {
+  store.clear();
+  const calls = [];
+  let up = false;
+  global.fetch = async (url, init) => {
+    calls.push({ url: String(url), init });
+    if (!up) throw new Error("offline");
+    return { ok: true, json: async () => ({ puzzle: "9-easy-01", count: 1, rows: [], improved: true }) };
+  };
+  const sent = await times.submitTime("9-easy-01", "Ann", { ms: 80_000, mistakes: 1 });
+  assert.equal(sent, undefined);
+  assert.equal(times.loadPending().length, 1, "kept for later");
+  assert.deepEqual(times.loadBests(), { "9-easy-01": { ms: 80_000, mistakes: 1 } }, "and remembered as our best");
+  const body = JSON.parse(calls[0].init.body);
+  assert.deepEqual([body.puzzle, body.name, body.ms, body.mistakes, body.playerId], ["9-easy-01", "Ann", 80_000, 1, times.playerId()]);
+  assert.equal(calls[0].init.method, "POST");
+  assert.match(calls[0].init.headers["Content-Type"], /^text\/plain/, "a simple request: no preflight");
+
+  up = true;
+  await times.flushPending();
+  assert.equal(times.loadPending().length, 0);
+  assert.equal(calls.length, 2);
+  const board = await times.fetchBoard("9-easy-01");
+  assert.equal(board.count, 1);
+  assert.ok(calls[2].url.includes("puzzle=9-easy-01") && calls[2].url.includes("player="), calls[2].url);
+  await times.fetchSummary(6, "hard");
+  assert.ok(calls[3].url.includes("category=6-hard"));
+  global.fetch = async () => ({ ok: false, json: async () => ({}) });
+  assert.equal(await times.fetchBoard("9-easy-01"), undefined, "an error answer is nothing");
+  delete global.fetch;
+});
+
+test("the server only accepts plausible results and ranks them", () => {
+  const ok = { puzzle: "9-easy-03", playerId: "11111111-2222", name: "  Ann <b> ", ms: 95_000, mistakes: 1 };
+  assert.deepEqual(api.validate(ok), { result: { ...ok, name: "Ann b" } });
+  const refused = patch => api.validate({ ...ok, ...patch }).error;
+  assert.ok(refused({ puzzle: "9-easy-13" }));
+  assert.ok(refused({ puzzle: "9-easy-3" }));
+  assert.ok(refused({ puzzle: "5-easy-03" }));
+  assert.ok(refused({ playerId: "short" }));
+  assert.ok(refused({ playerId: "has spaces in it okay" }));
+  assert.ok(refused({ name: "   " }));
+  assert.ok(refused({ ms: 5000 }), "faster than a 9x9 can be solved");
+  assert.equal(api.validate({ ...ok, puzzle: "6-easy-03", ms: 9000 }).error, undefined, "but fine for a 6x6");
+  assert.ok(refused({ ms: 1e9 }));
+  assert.ok(refused({ ms: 95_000.5 }));
+  assert.ok(refused({ mistakes: -1 }));
+  assert.ok(refused({ mistakes: 100 }));
+  assert.ok(api.validate(undefined).error);
+  assert.equal(api.validate({ ...ok, name: "x".repeat(60) }).result.name.length, 20);
+
+  assert.equal(api.score(100_000, 2), 160_000);
+  const rows = [
+    { name: "B", ms: 150_000, score: 150_000 }, { name: "A", ms: 100_000, score: 160_000 },
+    { name: "C", ms: 140_000, score: 140_000 }, { name: "D", ms: 120_000, score: 150_000 }
+  ];
+  assert.deepEqual(api.rank(rows).map(r => r.name), ["C", "D", "B", "A"], "score, then the faster clock");
+  assert.ok(api.improves({ ms: 90_000, mistakes: 0 }, { ms: 100_000, mistakes: 0 }));
+  assert.equal(api.improves({ ms: 90_000, mistakes: 1 }, { ms: 100_000, mistakes: 0 }), false);
+  assert.ok(api.improves({ ms: 1, mistakes: 0 }, undefined), "a first time always counts");
+  assert.equal(api.PUZZLES_PER_SET, race.PUZZLES_PER_SET, "the server and the app agree on the size of a set");
 });

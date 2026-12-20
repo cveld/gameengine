@@ -410,12 +410,58 @@
   .sdk-cell.pop .sdk-digit, .sdk-cell.bad { animation: none; }
 }
 
-/* Race: ranks, the clock and the hiscore lists. */
+/* Races: the choice of puzzles, the list of best times and the result panel. */
+.sdk-pick {
+  flex: 1 1 0;
+  min-height: 0;
+  width: min(100%, 560px);
+  margin: 0 auto;
+  padding: 8px 0;
+  overflow: auto;
+}
+.sdk-pick .btn-group .btn { flex: 1 1 0; }
+.sdk-puzzles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.sdk-puzzle-item { position: relative; }
+.sdk-puzzle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  min-height: 74px;
+  padding: 6px 4px;
+  border: 1px solid #ced4da;
+  border-radius: 10px;
+  background: #fff;
+  line-height: 1.2;
+}
+.sdk-puzzle:hover { border-color: #0d6efd; }
+.sdk-puzzle .sdk-you { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.sdk-puzzle small { max-width: 100%; overflow: hidden; color: #6c757d; text-overflow: ellipsis; white-space: nowrap; font-size: 0.72rem; }
+.sdk-board-btn {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 2px 5px;
+  border: 0;
+  background: none;
+  color: #6c757d;
+  font-size: 0.8rem;
+}
+.sdk-board-btn:hover { color: #0d6efd; }
 .sdk-rank { flex: none; width: 1.4em; color: #6c757d; text-align: center; font-variant-numeric: tabular-nums; }
 .sdk-hiscores { margin: 0; padding: 0; list-style: none; }
 .sdk-hiscores li { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid #e9ecef; }
-.sdk-hiscores li.mine { font-weight: 600; }
+.sdk-hiscores li.mine, .sdk-done-scores li.mine { font-weight: 600; }
 .sdk-hiscores .sdk-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sdk-hiscores b { font-variant-numeric: tabular-nums; }
 .sdk-strip[data-race] .sdk-points { font-variant-numeric: tabular-nums; }
+.sdk-strip .sdk-racing { color: #0d6efd; }
+.sdk-done-head { flex: none; font-size: calc(var(--btn-h) * 0.34); text-align: center; }
 ol.sdk-done-scores { counter-reset: none; }
