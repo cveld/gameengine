@@ -112,6 +112,16 @@ the shared board and see a stopwatch next to the name of everybody who is racing
   the overall place next to it). Without a room, or on a server that does not know `players` yet,
   only the overall ranking is shown.
 
+- **Who is here**: the "N online" badge of a room is a button. It opens a list of the players that
+  are online with what each one does (on the shared board, picking a puzzle, racing a puzzle and how far, or
+  done with a time), and "Racing now": the puzzles somebody is racing, with who, and a "Race it" button
+  to race along. On the choice of puzzles a stopwatch with a number marks a puzzle that is being raced by
+  that many players of the room. It is all computed from the `racing`/`race` of `sudoku.announce`.
+- **Fresh times**: a solved puzzle shows the player's own time on the result list at once, while the
+  server is still answering. The choice of puzzles waits for a result that is on its way (`RaceService.settled`)
+  before it asks for the best times, counts the own best of this browser at once, and refreshes itself every 15
+  seconds while it is on the screen.
+
 What the server checks (`api/src/racetimes-logic.ts`, unit tested here): a known puzzle, a player id
 and name of sensible length, an integer time between a plausible minimum (8 s for 6x6, 20 s for 9x9)
 and three hours, at most 99 mistakes, and per client address at most 60 requests a minute. It cannot

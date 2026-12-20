@@ -8,7 +8,7 @@ import { cornerSlot, DIFFICULTIES, RULE_MODES, SIZES, type Difficulty, type Roun
 import { SERIES_LENGTHS, START_MODES, type SeriesLength, type Setup, type StartMode } from "./sudoku.series";
 import { clearRace, clearSession, loadRace, loadSession, saveRace, saveSession, type MarkRecord, type SavedMarks, type SavedSession } from "./sudoku.session";
 import { formatTime, nextPuzzle, parsePuzzleId, parseSetId, puzzleId, puzzleSet, setId, RACE_PENALTY_MS, raceScore, SET_SIZES, type Board, type PuzzleRef, type SetRef, type SetSummary } from "./sudoku.race";
-import type { RaceStatus } from "./sudoku.wire";
+import type { RaceStatus, SudokuPlayer } from "./sudoku.wire";
 import { RaceService } from "./sudoku.raceservice";
 import { fetchBoard, fetchSummary, flushPending, loadBests, playerId } from "./sudoku.racetimes";
 import { LobbyService, SudokuService, type FillFeedback, type LobbyGame } from "./sudoku.service";
@@ -110,6 +110,7 @@ export class SudokuGame extends PageElement {
   }
 
   @query("dialog.sdk-menu") private menu?: HTMLDialogElement;
+  @query("dialog.sdk-players") private playersDialog?: HTMLDialogElement;
   @state() private name = "";
   @state() private roomCode = Math.random().toString(36).substring(2, 6).toUpperCase();
   @state() private recent: string[] = [];
@@ -129,6 +130,8 @@ export class SudokuGame extends PageElement {
   @state() private seriesTotal: SeriesLength = 1;
   @state() private hints: Hints = { wrong: false, notes: false, clean: true, ...readJson<Partial<Hints>>(HINTS_KEY, {}) };
   @state() private menuOpen = false;
+  /** The list of who is here and which puzzles are being raced (the "online" badge). */
+  @state() private playersOpen = false;
   /** The set-up form for a new game in this room. */
   @state() private newGameOpen = false;
   /** On the race screens (the choice of puzzles, or a puzzle) instead of the lobby or the room. */
@@ -215,6 +218,9 @@ export class SudokuGame extends PageElement {
     // The clock of a race on the screen.
     const ticker = window.setInterval(() => this.racing && this.raceGame.status === "playing" && this.raceGame.puzzle && (this.clock += 1), 1000);
     this.track(() => window.clearInterval(ticker));
+    // The choice of puzzles stays up to date: times of others (and ours) show up while it is on the screen.
+    const times = window.setInterval(() => this.racing && !this.raceGame.puzzle && !document.hidden && this.loadSummary(true), 15000);
+    this.track(() => window.clearInterval(times));
     // Presence is time based (heartbeats): refresh the online dots now and then.
     const refresh = window.setInterval(() => this.requestUpdate(), 5000);
     this.track(() => window.clearInterval(refresh));
@@ -575,7 +581,7 @@ export class SudokuGame extends PageElement {
   }
 
   private onKeyDown = (event: KeyboardEvent) => {
-    if (!this.joined || this.menuOpen || event.metaKey && !event.ctrlKey) return;
+    if (!this.joined || this.menuOpen || this.playersOpen || event.metaKey && !event.ctrlKey) return;
     const target = event.target as HTMLElement | null;
     if (target && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return;
     const size = this.sudoku.round?.size ?? 9;
@@ -826,11 +832,12 @@ export class SudokuGame extends PageElement {
   }
 
   /** The best times of the set on show (and our own), from the server. */
-  private loadSummary() {
+  private loadSummary(quiet = false) {
     const [size, difficulty] = [this.setSize, this.setDifficulty];
-    this.summary = undefined;
-    void fetchSummary(size, difficulty).then(summary => {
-      if (this.setSize === size && this.setDifficulty === difficulty) this.summary = summary;
+    if (!quiet) this.summary = undefined;
+    // A time that is still on its way to the server (we just solved a puzzle) is waited for, or it would be missing.
+    void this.raceGame.settled().then(() => fetchSummary(size, difficulty)).then(summary => {
+      if (this.setSize === size && this.setDifficulty === difficulty && (summary || !quiet)) this.summary = summary;
     });
   }
 
@@ -846,6 +853,95 @@ export class SudokuGame extends PageElement {
     void fetchBoard(puzzleId(ref)).then(board => {
       if (this.boardOf?.ref === ref) this.boardOf = { ref, board, failed: !board };
     });
+  }
+
+  // --- Who is here ----------------------------------------------------------------
+
+  private openPlayers() {
+    this.playersOpen = true;
+    this.updateComplete.then(() => this.playersDialog?.showModal());
+  }
+
+  /** The players of the room that are here now, ourselves first. */
+  private onlinePlayers() {
+    const rg = this.roomGame;
+    return [...rg.players.values()].filter(p => rg.isOnline(p.clientId))
+      .sort((a, b) => Number(b.clientId === rg.clientId) - Number(a.clientId === rg.clientId) || a.joinedAt - b.joinedAt);
+  }
+
+  /** The puzzles that somebody in the room is racing right now (not finished), with who and how far they are. */
+  private racedNow() {
+    const byPuzzle = new Map<string, { ref: PuzzleRef; players: SudokuPlayer[] }>();
+    for (const p of this.onlinePlayers()) {
+      const ref = p.racing ? parsePuzzleId(p.race?.puzzle) : undefined;
+      if (!ref) continue;
+      const entry = byPuzzle.get(puzzleId(ref)) ?? { ref, players: [] };
+      entry.players.push(p);
+      byPuzzle.set(puzzleId(ref), entry);
+    }
+    return [...byPuzzle.values()].sort((a, b) => a.ref.size - b.ref.size || DIFFICULTIES.indexOf(a.ref.difficulty) - DIFFICULTIES.indexOf(b.ref.difficulty) || a.ref.number - b.ref.number);
+  }
+
+  /** What somebody is doing, in words. */
+  private playerStatus(p: SudokuPlayer) {
+    if (!p.racing) return html`<i class="bi bi-people"></i> On the shared board`;
+    const ref = parsePuzzleId(p.race?.puzzle), r = p.race;
+    if (!ref) return html`<i class="bi bi-grid-3x3-gap"></i> Picking a puzzle`;
+    if (r?.ms !== undefined && r.mistakes !== undefined) return html`<i class="bi bi-check2"></i> ${this.puzzleLabel(ref)} · done in <b>${formatTime(raceScore({ ms: r.ms, mistakes: r.mistakes }))}</b>`;
+    return html`<i class="bi bi-stopwatch"></i> ${this.puzzleLabel(ref)}${r?.progress !== undefined ? ` · ${r.progress}%` : ""}`;
+  }
+
+  /** On a puzzle of the choice: the stopwatch and how many players of the room are racing it now. */
+  private racersMark(ref: PuzzleRef, racedNow: { ref: PuzzleRef; players: SudokuPlayer[] }[]) {
+    const entry = racedNow.find(r => puzzleId(r.ref) === puzzleId(ref));
+    if (!entry) return nothing;
+    const names = entry.players.map(p => p.clientId === this.roomGame.clientId ? "you" : p.name).join(", ");
+    return html`<span class="sdk-racers" data-racers=${entry.players.length} title=${`Racing now: ${names}`}><i class="bi bi-stopwatch"></i> ${entry.players.length}</span>`;
+  }
+
+  /** Race a puzzle that somebody in the room is racing too. */
+  private raceAlong(ref: PuzzleRef) {
+    const current = this.raceGame.puzzle;
+    if (this.racing && current && !this.raceGame.result && puzzleId(current) !== puzzleId(ref) && !confirm("Leave the puzzle you are on? The clock of this puzzle is lost.")) return;
+    this.playersDialog?.close();
+    if (!this.racing) this.openRace();
+    if (current && puzzleId(current) === puzzleId(ref) && !this.raceGame.result) return;
+    [this.setSize, this.setDifficulty] = [ref.size, ref.difficulty];
+    this.startPuzzle(ref);
+  }
+
+  private playersDialogView() {
+    const rg = this.roomGame, racing = this.racedNow();
+    return html`
+      <dialog class="sdk-players" id="sudokuPlayers" @close=${() => (this.playersOpen = false)} @click=${(e: MouseEvent) => e.target === e.currentTarget && this.playersDialog?.close()}>
+        <div class="sdk-menu-body">
+          <div class="d-flex align-items-center gap-2 mb-3">
+            <h2 class="h5 mb-0">Room <strong>${this.roomCode}</strong></h2>
+            <button class="btn btn-sm btn-outline-secondary ms-auto" aria-label="Close" @click=${() => this.playersDialog?.close()}><i class="bi bi-x-lg"></i></button>
+          </div>
+          <h3 class="h6">Online</h3>
+          <ul class="sdk-who mb-3" id="sudokuWho">
+            ${this.onlinePlayers().map(p => html`
+              <li data-who=${p.name} data-state=${!p.racing ? "board" : "racing"}>
+                <span class="sdk-dot" style="background: ${this.color(p.clientId)}"></span>
+                <span class="sdk-name">${p.name}${p.clientId === rg.clientId ? " (you)" : ""}</span>
+                <small class="text-muted">${this.playerStatus(p)}</small>
+              </li>`)}
+          </ul>
+          <h3 class="h6">Racing now</h3>
+          ${racing.length ? html`<ul class="sdk-who mb-3" id="sudokuRacedNow">
+            ${racing.map(({ ref, players }) => {
+              const here = this.racing && this.raceGame.puzzle && puzzleId(this.raceGame.puzzle) === puzzleId(ref) && !this.raceGame.result;
+              return html`
+              <li data-raced=${puzzleId(ref)}>
+                <span class="sdk-name"><b>${this.puzzleLabel(ref)}</b><br><small class="text-muted">${players.map(p => p.clientId === rg.clientId ? "you" : p.name).join(", ")}</small></span>
+                ${here ? nothing : html`<button type="button" class="btn btn-sm btn-outline-primary" data-race-along=${puzzleId(ref)} @click=${() => this.raceAlong(ref)}><i class="bi bi-stopwatch"></i> Race it</button>`}
+              </li>`;
+            })}
+          </ul>` : html`<p class="small text-muted mb-3" id="sudokuRacedNone">Nobody is racing right now.</p>`}
+          <button class="btn btn-outline-secondary w-100" @click=${() => this.playersDialog?.close()}>Close</button>
+        </div>
+      </dialog>`;
   }
 
   // --- Rendering ----------------------------------------------------------------
@@ -1382,6 +1478,8 @@ export class SudokuGame extends PageElement {
     // In a room the ranking is the room's; the overall place is mentioned next to it.
     const room = this.joined ? board?.room : undefined;
     let rows = (room ?? board)?.rows.map((row, i) => ({ row, rank: i + 1 })) ?? [];
+    // Our own result is on the list at once; the others follow when the server has answered.
+    if (!board && r) rows = [{ row: { name: g.name || "You", mine: true, ms: r.ms, mistakes: r.mistakes, score: raceScore(r) }, rank: 1 }];
     // The first places, and we ourselves when we are further down.
     const mine = rows.find(x => x.row.mine);
     rows = rows.length > 3 ? (mine && mine.rank > 3 ? [...rows.slice(0, 2), mine] : rows.slice(0, 3)) : rows;
@@ -1400,6 +1498,7 @@ export class SudokuGame extends PageElement {
               <span class="sdk-name">${row.name}${row.mine ? " (you)" : ""}</span>
               <small class="text-muted">${this.rowTime(row)}</small><b class="sdk-total">${formatTime(row.score)}</b>
             </li>`) : html`<li class="text-muted">${board ? "No times yet." : g.unsent ? "The best times are not available." : "Loading the best times…"}</li>`}
+          ${rows.length && !board ? html`<li class="text-muted" id="sudokuBoardLoading">${g.unsent ? "The other times are not available." : "Loading the other times…"}</li>` : nothing}
         </ol>
         <div class="sdk-done-actions">
           <button type="button" class="sdk-btn" id="sudokuMenu" aria-label="Menu and best times" title="Menu and best times" @click=${() => this.openMenu()}><i class="bi bi-list"></i></button>
@@ -1447,6 +1546,7 @@ export class SudokuGame extends PageElement {
     if (this.boardOf) return this.boardCard(this.boardOf.ref, this.boardOf.board, this.boardOf.failed);
     const bests = loadBests();
     const refs = puzzleSet(this.setSize, this.setDifficulty);
+    const racedNow = this.joined ? this.racedNow() : [];
     return html`
       <main class="sdk-pick" id="sudokuPicker">
         <div class="card"><div class="card-body">
@@ -1457,14 +1557,18 @@ export class SudokuGame extends PageElement {
           <ol class="sdk-puzzles" id="sudokuPuzzles">
             ${refs.map((ref, i) => {
               const info = this.summary?.numbers[i];
-              const own = info?.own ?? bests[puzzleId(ref)];
+              const local = bests[puzzleId(ref)];
+              // Our own best of this browser counts at once, also when the server does not know it (yet).
+              const own = info?.own && local ? (raceScore(local) < raceScore(info.own) ? local : info.own) : info?.own ?? local;
+              const best = own && (!info?.best || raceScore(own) < info.best.score) && this.name.trim() ? { score: raceScore(own), name: this.name.trim() } : info?.best;
               return html`
                 <li class="sdk-puzzle-item">
                   <button type="button" class="sdk-puzzle" data-number=${ref.number} @click=${() => this.startPuzzle(ref)}>
                     <b>#${ref.number}</b>
                     <span class="sdk-you">${own ? formatTime(raceScore(own)) : "–"}</span>
-                    <small>${info?.best ? html`${formatTime(info.best.score)} ${info.best.name}` : this.summary ? "no times" : "…"}</small>
+                    <small>${best ? html`${formatTime(best.score)} ${best.name}` : this.summary ? "no times" : "…"}</small>
                   </button>
+                  ${this.racersMark(ref, racedNow)}
                   <button type="button" class="sdk-board-btn" data-board=${ref.number} aria-label=${`Best times of puzzle ${ref.number}`} title="Best times" @click=${() => this.openBoard(ref)}><i class="bi bi-trophy"></i></button>
                 </li>`;
             })}
@@ -1509,9 +1613,10 @@ export class SudokuGame extends PageElement {
           ${!racing && spec && spec.seriesTotal > 1 ? html`<span class="sdk-room" id="sudokuSeries" title="Series">Puzzle ${spec.seriesIndex}/${spec.seriesTotal}</span>` : nothing}
           ${!waiting && (!racing || round) ? html`<button type="button" class="sdk-multi ${this.multi ? "active" : ""}" id="sudokuMulti" aria-pressed=${this.multi} title="Select several cells: tap to add or remove (or drag, or Ctrl/Shift-click)"
                   @click=${() => (this.multi = !this.multi)}><i class="bi bi-ui-checks-grid"></i> Multi</button>` : nothing}
-          ${racing && !this.joined ? nothing : html`<span class="badge rounded-pill text-bg-${signalr().connected ? "success" : "warning"}">
+          ${racing && !this.joined ? nothing : html`<button type="button" class="badge rounded-pill border-0 text-bg-${signalr().connected ? "success" : "warning"}" id="sudokuOnline" aria-haspopup="dialog" title="Who is here"
+              @click=${() => this.openPlayers()}>
             ${signalr().connected ? `${online} online` : "Connecting…"}
-          </span>`}
+          </button>`}
           ${round && !waiting ? this.strip(round) : nothing}
         </header>
         ${racing && !round ? this.racePicker() : !round || !spec ? this.sudoku.empty ? this.emptyRoom() : html`<p class="text-muted p-3" id="sudokuLooking">Looking for players in room <strong>${this.roomCode}</strong>…</p>`
@@ -1527,6 +1632,7 @@ export class SudokuGame extends PageElement {
           </main>
           ${status === "finished" ? this.donePanel(round) : this.controls(round)}
           ${this.menuDialog(round)}`}
+        ${this.joined && this.playersOpen ? this.playersDialogView() : nothing}
       </div>`;
   }
 }

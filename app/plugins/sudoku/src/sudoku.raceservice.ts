@@ -86,6 +86,8 @@ export class RaceService extends SudokuService {
     return { puzzle: puzzleId(this.puzzle), snapshot: this.round.snapshot(), startedAt: this.startedAt };
   }
 
+  private sending: Promise<void> = Promise.resolve();
+
   /** (Re)loads the best times of the current puzzle from the server. */
   async loadBoard(): Promise<void> {
     const ref = this.puzzle;
@@ -111,7 +113,12 @@ export class RaceService extends SudokuService {
     if (!round || !ref || this.result || this.startedAt === undefined || !round.isComplete()) return;
     const mistakes = round.scores().find(s => s.clientId === this.clientId)?.mistakes ?? 0;
     this.result = { ms: Math.max(0, Date.now() - this.startedAt), mistakes };
-    void this.report(ref, this.result);
+    this.sending = this.report(ref, this.result).catch(() => undefined);
+  }
+
+  /** Resolves when the result of the puzzle that was just solved has been sent (and the board is in). */
+  settled(): Promise<void> {
+    return this.sending;
   }
 
   private async report(ref: PuzzleRef, entry: RaceEntry): Promise<void> {

@@ -9,6 +9,8 @@ const API = "https://func-gameengine-highscores.azurewebsites.net/api/racetimes"
 const server = new Map();
 const posts = [];
 const PENALTY = 30000;
+/** Makes the server slow to take a result (a cold start), in ms. */
+let postDelay = 0;
 const ranked = puzzle => [...(server.get(puzzle) ?? new Map()).entries()].map(([id, e]) => ({ id, ...e })).sort((a, b) => a.score - b.score || a.ms - b.ms);
 const view = (e, player) => ({ name: e.name, ms: e.ms, mistakes: e.mistakes, score: e.score, ...(e.id === player ? { mine: true } : {}) });
 const board = (puzzle, player, players) => {
@@ -36,6 +38,7 @@ const mockApi = p => p.route(`${API}**`, async route => {
   }
   const body = JSON.parse(req.postData());
   posts.push(body);
+  if (postDelay) await new Promise(r => setTimeout(r, postDelay));
   const rows = server.get(body.puzzle) ?? new Map();
   server.set(body.puzzle, rows);
   const score = body.ms + body.mistakes * PENALTY, old = rows.get(body.playerId);
@@ -356,6 +359,93 @@ test("sudoku race: the race page can be shared too, and its link opens the choic
   assert.equal(await bob.getAttribute('#sudokuSetDifficulty [data-value="hard"]', "aria-pressed"), "true");
   assert.equal(new URL(bob.url()).searchParams.get("race"), null);
   for (const p of [ann, bob]) await p.context().close();
+});
+
+test("sudoku race: the online badge lists who is here and which puzzles are being raced", { skip }, async () => {
+  const host = await open("Hana");
+  await host.click("#sudokuCreate");
+  await host.waitForSelector(".sdk-board[data-size='9']");
+  const join = async name => {
+    const p = await open(name);
+    await p.waitForSelector("#sudokuGames .sdk-join:not([disabled])", { timeout: 15000 });
+    await p.click("#sudokuGames .sdk-join");
+    await p.waitForSelector(".sdk-board[data-size='9']");
+    return p;
+  };
+  const guest = await join("Gus"), watcher = await join("Cy");
+  for (const p of [host, guest, watcher]) await p.waitForFunction(() => document.querySelectorAll(".sdk-strip li").length === 3);
+
+  await watcher.click("#sudokuOnline");
+  await watcher.waitForSelector("#sudokuPlayers[open]");
+  assert.equal(await watcher.locator("#sudokuWho li").count(), 3);
+  assert.equal(await watcher.locator("#sudokuRacedNone").count(), 1, "nobody races yet");
+  assert.equal(await watcher.locator("#sudokuRacedNow").count(), 0);
+  await watcher.click("#sudokuPlayers .btn-outline-secondary.w-100");
+  await watcher.waitForSelector("#sudokuPlayers", { state: "detached" });
+
+  await host.click("#sudokuMenu");
+  await host.click("#sudokuRace");
+  await host.waitForSelector("#sudokuPicker");
+  await pick(host, 6, "easy", 5);
+
+  await watcher.click("#sudokuOnline");
+  await watcher.waitForSelector('#sudokuWho li[data-who="Hana"][data-state="racing"]');
+  assert.match(await watcher.textContent('#sudokuWho li[data-who="Hana"]'), /6×6 Easy #5/);
+  assert.equal(await watcher.getAttribute('#sudokuWho li[data-who="Cy"]', "data-state"), "board");
+  assert.match(await watcher.textContent('#sudokuWho li[data-who="Cy"] .sdk-name'), /\(you\)/);
+  assert.match(await watcher.textContent('[data-raced="6-easy-05"]'), /Hana/);
+  // Race along: the puzzle that somebody is racing.
+  await watcher.click('[data-race-along="6-easy-05"]');
+  await watcher.waitForSelector(".sdk-board[data-size='6']");
+  assert.ok((await watcher.textContent("#sudokuRaceChip")).includes("6×6 Easy #5"));
+
+  // The first racer now sees both of them, without a button for the puzzle they are on.
+  await host.click("#sudokuOnline");
+  await host.waitForFunction(() => /Cy/.test(document.querySelector('[data-raced="6-easy-05"]')?.textContent ?? ""));
+  assert.match(await host.textContent('[data-raced="6-easy-05"]'), /Hana|you/);
+  assert.equal(await host.locator("[data-race-along]").count(), 0);
+  await host.click("#sudokuPlayers .btn-outline-secondary.w-100");
+
+  // The choice of puzzles marks the puzzle that is being raced, with how many.
+  await guest.click("#sudokuMenu");
+  await guest.click("#sudokuRace");
+  await guest.waitForSelector("#sudokuPicker");
+  await guest.click('#sudokuSetSize [data-value="6"]');
+  await guest.click('#sudokuSetDifficulty [data-value="easy"]');
+  await guest.waitForSelector('.sdk-puzzle-item:has(.sdk-puzzle[data-number="5"]) .sdk-racers[data-racers="2"]');
+  assert.equal(await guest.locator(".sdk-racers").count(), 1, "only that puzzle");
+  assert.match(await guest.getAttribute(".sdk-racers", "title"), /Hana/);
+  assert.equal(await guest.locator('.sdk-puzzle-item:has(.sdk-puzzle[data-number="5"]) .sdk-racers').count(), 1);
+  // The other set has none.
+  await guest.click('#sudokuSetDifficulty [data-value="hard"]');
+  assert.equal(await guest.locator(".sdk-racers").count(), 0);
+  for (const p of [host, guest, watcher]) await p.context().close();
+});
+
+test("sudoku race: a result shows at once, also when the server is slow, and the choice of puzzles keeps up", { skip }, async () => {
+  postDelay = 1500;
+  const ellen = await open("Ellen");
+  await ellen.click("#sudokuRaceOpen");
+  await ellen.waitForSelector("#sudokuPicker");
+  await pick(ellen, 6, "easy", 3);
+  await solve(ellen);
+  // The server is still busy, but the result is on the list already.
+  await ellen.waitForSelector("#sudokuRaceBoard li.mine");
+  assert.equal(await ellen.locator("#sudokuBoardLoading").count(), 1, "the rest is on its way");
+  assert.ok((await ellen.textContent("#sudokuResult")).trim().length > 0);
+  // Back to the choice of puzzles at once: the time that is still on its way is waited for.
+  await ellen.click("#sudokuRacePick");
+  await ellen.waitForSelector("#sudokuPicker");
+  await ellen.waitForFunction(() => /Ellen/.test(document.querySelector('.sdk-puzzle[data-number="3"] small')?.textContent ?? ""), null, { timeout: 8000 });
+  // The server has it too by now (the picker waited for the slow post before asking).
+  await ellen.waitForFunction(() => document.querySelector('.sdk-puzzle[data-number="3"] .sdk-you')?.textContent.trim() !== "–");
+  for (let i = 0; i < 50 && !server.get("6-easy-03"); i++) await new Promise(r => setTimeout(r, 100));
+  assert.equal(posts.at(-1).name, "Ellen");
+  // Somebody else sets a better time; the open choice of puzzles picks it up by itself.
+  server.get("6-easy-03").set("other-0000", { name: "Otto", ms: 0, mistakes: 0, score: 0 });
+  await ellen.waitForFunction(() => /Otto/.test(document.querySelector('.sdk-puzzle[data-number="3"] small')?.textContent ?? ""), null, { timeout: 20000 });
+  postDelay = 0;
+  await ellen.context().close();
 });
 
 finish();
