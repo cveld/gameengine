@@ -42,6 +42,18 @@ test("a saved session is restored as it was saved", () => {
   assert.equal(session.loadSession(NOW), undefined);
 });
 
+test("the clock of the room's puzzle is saved with the session and must make sense", () => {
+  store.clear();
+  assert.deepEqual(
+    (({ startedAt, finishedAt }) => ({ startedAt, finishedAt }))(save({ ...good(), startedAt: NOW - 90_000, finishedAt: NOW - 30_000 })),
+    { startedAt: NOW - 90_000, finishedAt: NOW - 30_000 }
+  );
+  const without = save(good());
+  assert.equal(without.startedAt, undefined, "older sessions have no clock");
+  assert.equal(save({ ...good(), startedAt: NOW + 5000 }).startedAt, undefined, "a start in the future is nonsense");
+  assert.equal(save({ ...good(), startedAt: "yesterday", finishedAt: -3 }).finishedAt, undefined);
+});
+
 test("the rooms joined earlier are remembered, latest first, and forgotten", () => {
   store.clear();
   assert.deepEqual(session.loadRooms(NOW), []);

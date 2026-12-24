@@ -59,8 +59,8 @@ test("sudoku lobby: games appear with their setup and joining opens them", { ski
   await guest.waitForSelector(".sdk-board[data-size='6']");
   assert.equal(await round(guest), await round(host), "the guest plays the host's puzzle");
   assert.equal((await guest.textContent("#sudokuSeries")).trim(), "Puzzle 1/5");
-  await host.waitForSelector("#sudokuGames, .sdk-strip li:nth-child(2)");
-  await host.waitForFunction(() => document.querySelectorAll(".sdk-strip li").length === 2);
+  await host.waitForSelector("#sudokuGames, .sdk-strip li:nth-child(3)");
+  await host.waitForFunction(() => document.querySelectorAll(".sdk-strip li[data-player]").length === 2);
 
   // A game disappears from the lobby when its last player leaves.
   await other.click("#sudokuMenu");

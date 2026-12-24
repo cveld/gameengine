@@ -81,7 +81,7 @@ test("sudoku notes: placing a digit removes its notes around it, optionally, in 
 
 test("sudoku notes: a digit another player places also clears your notes around it", { skip }, async () => {
   const a = await join("SDKC2", "Ann"), b = await join("SDKC2", "Bob");
-  await a.waitForFunction(() => document.querySelectorAll(".sdk-strip li").length === 2);
+  await a.waitForFunction(() => document.querySelectorAll(".sdk-strip li[data-player]").length === 2);
   const { x, peer, digit } = await trio(a);
   await note(a, peer, "corner", digit);
   await note(a, peer, "centre", digit);

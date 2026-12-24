@@ -210,6 +210,18 @@ hints, menu | 3x3 pad | the four input modes; erase under the pad.
 - Keys: 1-9 or 1-6 (Shift: corner note, Alt: centre note), arrows, Space: next mode,
   Delete: erase, Ctrl+Z / Ctrl+Shift+Z.
 
+### The room clock
+
+The puzzle on the shared board has a clock (the chip with the clock icon in the strip, `#sudokuRoomClock`, and
+"solved in m:ss" in the banner). It starts when the puzzle can be played (for a game that starts together:
+when the countdown ends; for the next puzzle of a series: when it appears) and stops once it is solved. It
+does not pause: the others go on playing. Nothing about it is stored on a server and no clock time travels:
+a `sudoku.sync` carries `playedMs` (how long the puzzle has been going, or took), and a client that hears a
+longer time moves its start back, so everybody ends up within a second or two of each other whatever their
+own clocks say (`playedMs`, `shareClock` in `sudoku.service.ts`). The start and the end are part of the saved
+session (`startedAt`, `finishedAt`), so a reload does not restart the clock. The race has its own clock (see
+Races) which pauses when you look away.
+
 ### Resuming
 
 The session (room, player identity, the puzzle with its setup, all digits, the
@@ -286,7 +298,7 @@ messages (`connectionid`). Payloads from other clients are validated
 |---|---|---|
 | `sudoku.announce` | player (with `ready`) + current round id + phase epoch | Join and 5 s heartbeat. A peer that sees a newer round or epoch asks for a sync, one that sees an older one sends it ours. |
 | `sudoku.query` | none | A newcomer asks everyone to announce and sync. |
-| `sudoku.sync` | round spec, entries, mistakes, players, phase, epoch, series results | Full state; merged into the local round. Entries are `[cell, by, ts, digit]`; the digit is missing in older messages and then means the solution. Missing setup fields mean a free-to-join single 9x9 puzzle. |
+| `sudoku.sync` | round spec, entries, mistakes, players, phase, epoch, series results, `playedMs` (the room clock) | Full state; merged into the local round. Entries are `[cell, by, ts, digit]`; the digit is missing in older messages and then means the solution. Missing setup fields mean a free-to-join single 9x9 puzzle. |
 | `sudoku.newgame` | a round spec | A new game for the room with its own set-up ("New game…"); receivers reset their ready flags. |
 | `sudoku.resetscores` | `{ from }` | "Reset scores": points count from puzzle number `from` on. The highest value wins. |
 | `sudoku.announce` | adds `racing`, `race`, `racerId` | The player is on the race screens, not on the shared board; `race` is `{ puzzle, progress, ms, mistakes }` (puzzle, percent done, result once done); the id on the race times server. Only the player itself sets them. |

@@ -244,7 +244,10 @@ export class SudokuGame extends PageElement {
     }));
     for (const game of [this.roomGame, this.raceGame]) this.follow(game);
     // The clock of a race on the screen.
-    const ticker = window.setInterval(() => this.racing && this.raceGame.status === "playing" && this.raceGame.puzzle && (this.clock += 1), 1000);
+    // And the clock of the puzzle of the room, while it is being played.
+    const ticker = window.setInterval(() => {
+      if (this.racing ? this.raceGame.status === "playing" && this.raceGame.puzzle : this.joined && !this.roomHome && this.roomGame.status === "playing") this.clock += 1;
+    }, 1000);
     this.track(() => window.clearInterval(ticker));
     // Presence is time based (heartbeats): refresh the online dots now and then.
     const refresh = window.setInterval(() => this.requestUpdate(), 5000);
@@ -1343,6 +1346,7 @@ export class SudokuGame extends PageElement {
 
   private strip(round: Round) {
     if (this.racing) return this.raceStrip(round);
+    void this.clock;
     const totals = this.sudoku.standings();
     const rows = [...this.sudoku.players.values()]
       .filter(p => this.sudoku.isOnline(p.clientId) || totals.has(p.clientId))
@@ -1350,6 +1354,9 @@ export class SudokuGame extends PageElement {
       .sort((a, b) => b.points - a.points || a.player.joinedAt - b.player.joinedAt);
     return html`
       <ul class="sdk-strip">
+        <li class="sdk-clock ${round.isComplete() ? "stopped" : ""}" id="sudokuRoomClock" role="timer" title=${round.isComplete() ? "Time it took to solve this puzzle" : "Time on this puzzle, the same for everybody in the room"}>
+          <i class="bi bi-clock"></i> <b>${formatTime(this.sudoku.playedMs())}</b>
+        </li>
         ${rows.map(({ player, points }) => html`
           <li class=${this.sudoku.isOnline(player.clientId) ? "" : "offline"} data-player=${player.name}>
             <span class="sdk-dot" style="background: ${this.color(player.clientId)}"></span>
@@ -1505,12 +1512,12 @@ export class SudokuGame extends PageElement {
     const series = spec.seriesTotal > 1;
     const { names, points } = this.bestOf(series ? this.sudoku.standings() : new Map(round.scores().map(s => [s.clientId, s.points])));
     if (status === "between") {
-      return html`<div class="sdk-solved" role="status" id="sudokuBanner">Puzzle ${spec.seriesIndex} of ${spec.seriesTotal} solved! Next puzzle in <strong>${this.secondsLeft}</strong>…</div>`;
+      return html`<div class="sdk-solved" role="status" id="sudokuBanner">Puzzle ${spec.seriesIndex} of ${spec.seriesTotal} solved in <strong>${formatTime(this.sudoku.playedMs())}</strong>! Next puzzle in <strong>${this.secondsLeft}</strong>…</div>`;
     }
     if (series) {
       return html`<div class="sdk-solved" role="status" id="sudokuBanner">Series finished! ${names ? html`Winner: <strong>${names}</strong> (${points} in total)` : nothing}</div>`;
     }
-    return html`<div class="sdk-solved" role="status" id="sudokuBanner">Puzzle solved! ${names ? html`Winner: <strong>${names}</strong> (${points})` : nothing}</div>`;
+    return html`<div class="sdk-solved" role="status" id="sudokuBanner">Puzzle solved in <strong>${formatTime(this.sudoku.playedMs())}</strong>! ${names ? html`Winner: <strong>${names}</strong> (${points})` : nothing}</div>`;
   }
 
   /** Before the first puzzle of a game that starts together: who is here, who is ready, and the countdown. */

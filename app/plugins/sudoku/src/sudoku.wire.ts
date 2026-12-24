@@ -56,6 +56,8 @@ export interface SyncPayload extends RoundSpec {
   results: [index: number, points: [string, number][]][];
   /** Scores count from this puzzle number on (see `SudokuService.scoresFrom`). */
   scoresFrom?: number;
+  /** How long the puzzle has been going (or took, once solved), so that a newcomer's clock agrees with ours. */
+  playedMs?: number;
 }
 
 export interface PhasePayload {

@@ -157,7 +157,7 @@ test("sudoku race: in a room one player races while the others play the shared b
   await guest.click("#sudokuGames .sdk-join");
   await guest.click("#sudokuTogether");
   await guest.waitForSelector(".sdk-board[data-size='9']");
-  for (const p of [host, guest]) await p.waitForFunction(() => document.querySelectorAll(".sdk-strip li").length === 2);
+  for (const p of [host, guest]) await p.waitForFunction(() => document.querySelectorAll(".sdk-strip li[data-player]").length === 2);
   const coop = await host.getAttribute(".sdk-board", "data-round");
 
   await host.click("#sudokuMenu");
@@ -252,7 +252,7 @@ test("sudoku race: in a room the times of the room's players are ranked among th
   await watcher.click("#sudokuGames .sdk-join");
   await watcher.click("#sudokuTogether");
   await watcher.waitForSelector(".sdk-board[data-size='9']");
-  for (const p of [host, guest, watcher]) await p.waitForFunction(() => document.querySelectorAll(".sdk-strip li").length === 3);
+  for (const p of [host, guest, watcher]) await p.waitForFunction(() => document.querySelectorAll(".sdk-strip li[data-player]").length === 3);
 
   for (const p of [host, guest]) {
     await p.click("#sudokuMenu");
@@ -389,7 +389,7 @@ test("sudoku race: the online badge lists who is here and which puzzles are bein
     return p;
   };
   const guest = await join("Gus"), watcher = await join("Cy");
-  for (const p of [host, guest, watcher]) await p.waitForFunction(() => document.querySelectorAll(".sdk-strip li").length === 3);
+  for (const p of [host, guest, watcher]) await p.waitForFunction(() => document.querySelectorAll(".sdk-strip li[data-player]").length === 3);
 
   await watcher.click("#sudokuOnline");
   await watcher.waitForSelector("#sudokuPlayers[open]");

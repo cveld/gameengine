@@ -97,6 +97,9 @@ export class SudokuService {
   empty = false;
 
   private joinedAt = 0;
+  /** When the puzzle on the board began to be played (on our own clock), and when it was solved. */
+  private playStart?: number;
+  private playEnd?: number;
   private lastSeen = new Map<string, number>();
   private online = new Set<string>();
   private timer?: number;
@@ -189,6 +192,16 @@ export class SudokuService {
     return this.spec && this.spec.seriesIndex < this.spec.seriesTotal ? "between" : "finished";
   }
 
+  /**
+   * The time spent on the puzzle of the board: it runs from the moment the puzzle is playable (for a game that
+   * starts together: when the countdown ends) and stops when the puzzle is solved. Players share it by telling
+   * each other how long the puzzle has been going (see `SyncPayload.playedMs`), so clocks that differ do not matter.
+   */
+  playedMs(): number {
+    if (this.playStart === undefined || this.phase !== "playing" || !this.round) return 0;
+    return Math.max(0, (this.playEnd ?? Date.now()) - this.playStart);
+  }
+
   /** Total points per player over the series so far (the current puzzle included). */
   standings(): Map<string, number> {
     // A series counts its own puzzles; otherwise the room's total over every puzzle since the last reset.
@@ -236,6 +249,8 @@ export class SudokuService {
     this.scoresFrom = restore?.scoresFrom ?? 0;
     this.endsAt = undefined;
     this.recorded = undefined;
+    this.playStart = undefined;
+    this.playEnd = undefined;
     this.players.clear();
     this.lastSeen.clear();
     this.online.clear();
@@ -249,6 +264,8 @@ export class SudokuService {
       (this.round as Round | undefined)?.merge(restore.snapshot);
       this.phase = restore.phase;
       this.epoch = restore.epoch;
+      if (restore.startedAt !== undefined) this.playStart = restore.startedAt;
+      if (restore.finishedAt !== undefined) this.playEnd = restore.finishedAt;
       mergeResults(this.results, cleanResults(restore.results));
     } else if (create) {
       this.adopt(firstSpec(create, randomSeed()));
@@ -378,7 +395,8 @@ export class SudokuService {
     return {
       room: this.room, name: this.name, clientId: this.clientId, joinedAt: this.joinedAt,
       round: this.spec, snapshot: round.snapshot(), players: [...this.players.values()],
-      phase: this.phase, epoch: this.epoch, ready: this.ready, results: resultsToWire(this.results), scoresFrom: this.scoresFrom
+      phase: this.phase, epoch: this.epoch, ready: this.ready, results: resultsToWire(this.results), scoresFrom: this.scoresFrom,
+      ...(this.playStart !== undefined ? { startedAt: this.playStart } : {}), ...(this.playEnd !== undefined ? { finishedAt: this.playEnd } : {})
     };
   }
 
@@ -439,7 +457,7 @@ export class SudokuService {
     if (!round || !spec) return;
     this.send<SyncPayload>(SudokuOps.sync, {
       ...spec, snapshot: round.snapshot(), players: [...this.players.values()],
-      phase: this.phase, epoch: this.epoch, results: resultsToWire(this.results), scoresFrom: this.scoresFrom
+      phase: this.phase, epoch: this.epoch, results: resultsToWire(this.results), scoresFrom: this.scoresFrom, playedMs: this.playedMs()
     });
   }
 
@@ -504,7 +522,17 @@ export class SudokuService {
     this.raiseScoresFrom(cleanScoresFrom(payload.scoresFrom));
     const phase = cleanPhase(payload.phase, payload.epoch);
     if (phase) this.applyPhase(phase.phase, phase.epoch);
+    this.shareClock(spec, payload.playedMs);
     this.changed();
+  }
+
+  /** Takes over how long the others have been on the puzzle when that is more than we think: the earliest start counts. */
+  private shareClock(spec: RoundSpec, playedMs: unknown) {
+    const round = this.round;
+    if (!round || round.n !== spec.n || round.seed !== spec.seed || this.phase !== "playing" || this.playEnd !== undefined) return;
+    if (!isInt(playedMs) || playedMs <= 0 || playedMs > 24 * 60 * 60 * 1000) return;
+    const start = Date.now() - playedMs;
+    if (this.playStart === undefined || start < this.playStart) this.playStart = start;
   }
 
   private onFill(room?: string, from?: string, payload?: FillPayload) {
@@ -527,6 +555,8 @@ export class SudokuService {
     if (this.round && !supersedes(spec, this.round)) return false;
     this.spec = spec;
     this.empty = false;
+    this.playStart = Date.now();
+    this.playEnd = undefined;
     this.round = roundFromSpec(spec);
     this.cursors.clear();
     this.endsAt = undefined;
@@ -555,8 +585,14 @@ export class SudokuService {
   /** Takes over a phase if its counter is newer. */
   private applyPhase(phase: Phase, epoch: number): boolean {
     if (epoch <= this.epoch) return false;
+    const was = this.phase;
     this.epoch = epoch;
     this.phase = phase;
+    // The puzzle starts to count when the game is on (after the countdown of a game that starts together).
+    if (phase === "playing" && was !== "playing") {
+      this.playStart = Date.now();
+      this.playEnd = undefined;
+    }
     this.endsAt = phase === "countdown" ? Date.now() + COUNTDOWN_MS : undefined;
     if (phase === "playing") {
       this.ready = false;
@@ -571,6 +607,7 @@ export class SudokuService {
     const round = this.round, spec = this.spec;
     if (!round || !spec || this.phase !== "playing" || !round.isComplete() || this.recorded === round.key) return;
     this.recorded = round.key;
+    this.playEnd ??= Date.now();
     recordResult(this.results, round.n, round.scores());
     if (spec.seriesIndex < spec.seriesTotal) this.endsAt = Date.now() + COUNTDOWN_MS;
   }

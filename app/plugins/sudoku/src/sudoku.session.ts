@@ -32,6 +32,9 @@ export interface SavedSession {
   results: SyncPayload["results"];
   /** Scores count from this puzzle number on. */
   scoresFrom: number;
+  /** When the puzzle began to be played, and when it was solved (this browser's clock): the room clock goes on after a reload. */
+  startedAt?: number;
+  finishedAt?: number;
   marks?: SavedMarks;
   savedAt: number;
 }
@@ -70,7 +73,9 @@ export function loadSession(now = Date.now()): SavedSession | undefined {
   return {
     room: s.room, name: s.name.trim().substring(0, MAX_NAME_LENGTH), clientId: s.clientId, joinedAt: s.joinedAt,
     round, snapshot, players, phase: isPhase(s.phase) ? s.phase : "playing", epoch, ready: s.ready === true,
-    results: resultsToWire(cleanResults(s.results)), scoresFrom: cleanScoresFrom(s.scoresFrom), marks: cleanMarks(s.marks), savedAt: s.savedAt
+    results: resultsToWire(cleanResults(s.results)), scoresFrom: cleanScoresFrom(s.scoresFrom), marks: cleanMarks(s.marks), savedAt: s.savedAt,
+    ...(isInt(s.startedAt) && s.startedAt > 0 && s.startedAt <= now ? { startedAt: s.startedAt } : {}),
+    ...(isInt(s.finishedAt) && s.finishedAt > 0 && s.finishedAt <= now ? { finishedAt: s.finishedAt } : {})
   };
 }
 

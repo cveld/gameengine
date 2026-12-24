@@ -30,7 +30,7 @@ test("sudoku: players share a puzzle, claim cells, lose points on mistakes and l
   await join(b, "Bob", "SDKT");
   // Bob receives Ann's puzzle, and both see two players.
   assert.equal(await b.getAttribute(".sdk-board", "data-round"), await a.getAttribute(".sdk-board", "data-round"));
-  for (const p of [a, b]) await p.waitForSelector(".sdk-strip li >> nth=1");
+  for (const p of [a, b]) await p.waitForSelector(".sdk-strip li[data-player] >> nth=1");
 
   // Ann claims a cell: it is locked for Bob and she scores 10.
   const first = await emptyCell(a);
@@ -88,6 +88,46 @@ test("sudoku: players share a puzzle, claim cells, lose points on mistakes and l
   await c.click("#sudokuTogether");
   await c.waitForSelector(".sdk-board");
   for (const p of [a, b, c, other]) await p.context().close();
+});
+
+test("sudoku: the room has one clock for the puzzle, the same for late joiners and after a reload, and it stops when the puzzle is solved", { skip }, async () => {
+  const join = async (p, name) => {
+    await p.goto(`${site.origin}/sudoku?room=CLKR`);
+    await p.fill("#sudokuName", name);
+    await p.click("#sudokuJoin");
+    await enterRoom(p);
+  };
+  const played = p => p.evaluate(() => document.querySelector("sudoku-game").sudoku.playedMs());
+  const a = await page({ viewport: { width: 1100, height: 900 } }), b = await page({ viewport: { width: 1100, height: 900 } });
+  await join(a, "Ann");
+  assert.match(await a.textContent("#sudokuRoomClock"), /\d:\d\d/);
+  await a.waitForFunction(() => document.querySelector("sudoku-game").sudoku.playedMs() >= 3000, null, { timeout: 8000 });
+  await a.waitForFunction(() => !document.querySelector("#sudokuRoomClock").textContent.includes("0:00"));
+
+  // Bob comes in later and still sees how long the puzzle has been going.
+  await join(b, "Bob");
+  await b.waitForFunction(() => document.querySelector("sudoku-game").sudoku.playedMs() >= 3000, null, { timeout: 8000 });
+  const [x, y] = [await played(a), await played(b)];
+  assert.ok(Math.abs(x - y) < 2500, `the clocks agree (${x} / ${y})`);
+
+  // A reload does not restart the clock.
+  const before = await played(a);
+  await a.reload();
+  await a.waitForSelector("#sudokuRoomClock");
+  assert.ok(await played(a) >= before, "the clock goes on after a reload");
+
+  // Solving the puzzle stops it for everybody and puts the time in the banner.
+  await a.evaluate(() => {
+    const game = document.querySelector("sudoku-game"), round = game.sudoku.round;
+    for (let cell = 0; cell < 81; cell++) if (round.value(cell) === 0) game.sudoku.fill(cell, round.puzzle.solution[cell]);
+  });
+  await b.waitForSelector(".sdk-solved:has-text('solved in')");
+  const stopped = await played(b);
+  await b.waitForTimeout(1300);
+  assert.equal(await played(b), stopped, "the clock stands still");
+  assert.ok(Math.abs(stopped - await played(a)) < 2500, "everybody has about the same time");
+  await b.waitForSelector("#sudokuRoomClock.stopped");
+  for (const p of [a, b]) await p.context().close();
 });
 
 // Everything below uses a single player. The grid, the solution and the board
