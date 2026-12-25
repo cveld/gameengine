@@ -226,6 +226,8 @@ Races) which pauses when you look away.
 
 The set-up has a **Play** choice: "All at once" (the rules above) or "In turns" (`turns` in the spec). In turns:
 
+- With **Find the first digit together** (`opening` in the spec) anybody may place the first digit; a wrong try
+  costs nothing. The clock and the turns start once it is placed, with the player after the one who found it.
 - A game of turns is always one puzzle, starts together (the countdown) and uses instant check.
 - Who begins is chance in the first game; each next game of turns in the room is begun by the next player
   (`first` in the spec).

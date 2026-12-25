@@ -28,6 +28,8 @@ export interface Setup {
   race?: boolean;
   /** Players take turns placing a digit; the time each takes adds up and the lowest wins (see `turnOf`). */
   turns?: boolean;
+  /** A game of turns: the first digit is found by everybody together; turns and times start after it. */
+  opening?: boolean;
 }
 
 /**

@@ -448,7 +448,8 @@ export class Round {
     return last?.by;
   }
 
-  turnTotals(): TurnTotal[] {
+  /** `opening`: the first digit was found together and is nobody's turn. */
+  turnTotals(opening = false): TurnTotal[] {
     const byPlayer = new Map<string, TurnTotal>();
     const of = (clientId: string) => {
       let t = byPlayer.get(clientId);
@@ -456,7 +457,7 @@ export class Round {
       return t;
     };
     for (const e of this.entries.values()) {
-      if (!e.turn) continue;
+      if (!e.turn || (opening && e.turn.seq === 1)) continue;
       const t = of(e.by);
       t.turns++;
       t.ms += e.turn.ms;

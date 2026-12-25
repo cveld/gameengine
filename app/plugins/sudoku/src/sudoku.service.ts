@@ -202,14 +202,19 @@ export class SudokuService {
    * each other how long the puzzle has been going (see `SyncPayload.playedMs`), so clocks that differ do not matter.
    */
   playedMs(): number {
-    if (this.playStart === undefined || this.phase !== "playing" || !this.round) return 0;
+    if (this.playStart === undefined || this.phase !== "playing" || !this.round || this.opening) return 0;
     return Math.max(0, (this.playEnd ?? Date.now()) - this.playStart);
+  }
+
+  /** The first digit of this puzzle is still to be found, by everybody together: no turns and no clock yet. */
+  get opening(): boolean {
+    return !!this.spec?.turns && !!this.spec.opening && !!this.round && this.round.turnCount() === 0;
   }
 
   /** In a game of turns: whose turn it is now. */
   get turnPlayer(): string | undefined {
     const round = this.round;
-    if (!this.spec?.turns || !round || this.status !== "playing") return undefined;
+    if (!this.spec?.turns || !round || this.status !== "playing" || this.opening) return undefined;
     return turnOf([...this.players.values()], id => this.isOnline(id) && !this.players.get(id)?.racing, round.lastMover(), this.spec.first);
   }
 
@@ -411,7 +416,15 @@ export class SudokuService {
     if (!round || this.phase !== "playing" || round.isLocked(cell)) return undefined;
     if (digit === 0 && (round.mode !== "free" || round.value(cell) === 0)) return undefined;
     let turn: Turn | undefined;
-    if (this.spec?.turns) {
+    const opening = this.opening;
+    if (opening) {
+      // Looking for the first digit together: a wrong try costs nothing and is nobody's business.
+      if (digit !== round.puzzle.solution[cell]) {
+        this.feedback.emit({ cell, ok: false, mine: true });
+        return "wrong";
+      }
+      turn = { ms: 0, seq: 1 };
+    } else if (this.spec?.turns) {
       if (this.turnPlayer !== this.clientId) return undefined;
       turn = { ms: Math.round(this.turnMs()), seq: round.turnCount() + 1 };
     }
@@ -419,6 +432,7 @@ export class SudokuService {
     const result = round.applyFill(cell, digit, this.clientId, ts, turn);
     if (result === "ignored") return undefined;
     this.send(SudokuOps.fill, { n: round.n, seed: round.seed, clientId: this.clientId, cell, digit, ts, ...turn } satisfies FillPayload);
+    if (opening) this.playStart = Date.now();
     this.feedback.emit({ cell, ok: result !== "wrong", mine: true });
     this.changed();
     return result;
@@ -552,12 +566,14 @@ export class SudokuService {
       if (player && player.clientId !== this.clientId && !this.players.has(player.clientId)) this.players.set(player.clientId, player);
     }
     this.adopt(spec);
+    const opening = this.opening;
     const snapshot = cleanSnapshot(payload.snapshot);
     if (snapshot && this.round && this.round.n === spec.n && this.round.seed === spec.seed) this.round.merge(snapshot);
     mergeResults(this.results, cleanResults(payload.results));
     this.raiseScoresFrom(cleanScoresFrom(payload.scoresFrom));
     const phase = cleanPhase(payload.phase, payload.epoch);
     if (phase) this.applyPhase(phase.phase, phase.epoch);
+    if (opening && !this.opening) this.playStart = Date.now();
     this.shareClock(spec, payload.playedMs);
     this.changed();
   }
@@ -579,8 +595,10 @@ export class SudokuService {
     const next = this.spec && nextSpec(this.spec);
     if (next && this.round.isComplete() && id.n === next.n && id.seed === next.seed) this.advance();
     if (!this.round || id.n !== this.round.n || id.seed !== this.round.seed) return;
+    const opening = this.opening;
     const result = this.round.applyFill(payload.cell, payload.digit, payload.clientId, payload.ts, cleanTurn(payload.ms, payload.seq));
     if (result === "ignored") return;
+    if (opening && !this.opening) this.playStart = Date.now();
     this.feedback.emit({ cell: payload.cell, ok: result !== "wrong", mine: false });
     this.changed();
   }

@@ -137,3 +137,12 @@ test("who begins a game of turns is chance the first time and then goes round", 
   assert.equal(series.newGameSpec(two, turns, 7).first, 236);
   assert.equal(series.newGameSpec(two, setup, 7).first, undefined, "not a game of turns");
 });
+
+test("a first digit found together is nobody's turn", () => {
+  const round = new logic.Round(1, 5, "easy", "check", 6);
+  const empty = round.puzzle.givens.flatMap((d, i) => (d ? [] : [i]));
+  round.applyFill(empty[0], round.puzzle.solution[empty[0]], "a", 10, { ms: 0, seq: 1 });
+  round.applyFill(empty[1], round.puzzle.solution[empty[1]], "b", 11, { ms: 4000, seq: 2 });
+  assert.deepEqual(round.turnTotals(true).map(t => [t.clientId, t.turns, t.total]), [["b", 1, 4000]]);
+  assert.equal(round.turnTotals().length, 2);
+});

@@ -144,6 +144,7 @@ export class SudokuGame extends PageElement {
   @state() private seriesTotal: SeriesLength = 1;
   /** Set up a game of turns: it starts together, is one puzzle with instant check. */
   @state() private turns = false;
+  @state() private opening = false;
   @state() private hints: Hints = { wrong: false, notes: false, clean: true, ...readJson<Partial<Hints>>(HINTS_KEY, {}) };
   @state() private menuOpen = false;
   /** The list of who is here and which puzzles are being raced (the "online" badge). */
@@ -329,7 +330,7 @@ export class SudokuGame extends PageElement {
   }
 
   private setup(): Setup {
-    if (this.turns) return { size: this.size, start: "together", seriesTotal: 1, difficulty: this.difficulty, mode: "check", turns: true };
+    if (this.turns) return { size: this.size, start: "together", seriesTotal: 1, difficulty: this.difficulty, mode: "check", turns: true, ...(this.opening ? { opening: true } : {}) };
     return { size: this.size, start: this.start, seriesTotal: this.seriesTotal, difficulty: this.difficulty, mode: this.ruleMode };
   }
 
@@ -749,6 +750,7 @@ export class SudokuGame extends PageElement {
     this.difficulty = spec.difficulty;
     this.ruleMode = spec.mode;
     this.turns = spec.turns === true;
+    this.opening = spec.opening === true;
     this.menu?.close();
     this.zeroScores = false;
     this.newGameOpen = true;
@@ -762,7 +764,7 @@ export class SudokuGame extends PageElement {
   /** The set-up of the game in play: "Start puzzle" after a solved puzzle plays another with the same settings. */
   private specSetup(): Setup {
     const spec = this.sudoku.spec!;
-    return { size: spec.size, start: spec.start, seriesTotal: spec.seriesTotal, difficulty: spec.difficulty, mode: spec.mode, ...(spec.turns ? { turns: true } : {}) };
+    return { size: spec.size, start: spec.start, seriesTotal: spec.seriesTotal, difficulty: spec.difficulty, mode: spec.mode, ...(spec.turns ? { turns: true } : {}), ...(spec.opening ? { opening: true } : {}) };
   }
 
   private startAgain() {
@@ -1208,7 +1210,12 @@ export class SudokuGame extends PageElement {
     return html`
                 ${this.choice("Grid", SIZES, this.size, sizeLabel, v => (this.size = v), `${prefix}Size`)}
                 ${this.choice("Play", ["all", "turns"] as const, this.turns ? "turns" : "all", v => (v === "turns" ? "In turns" : "All at once"), v => (this.turns = v === "turns"), `${prefix}Play`)}
-                ${this.turns ? html`<p class="form-text mt-0">One digit each, in turn. Your time for a digit adds up and the lowest total wins; a wrong digit costs ${TURN_PENALTY_MS / 1000} seconds and you stay on turn. Everybody taps Ready before the first turn.</p>` : html`
+                ${this.turns ? html`<p class="form-text mt-0">One digit each, in turn. Your time for a digit adds up and the lowest total wins; a wrong digit costs ${TURN_PENALTY_MS / 1000} seconds and you stay on turn. Everybody taps Ready before the first turn.</p>
+                <div class="form-check mb-3">
+                  <input class="form-check-input" type="checkbox" id=${`${prefix}Opening`} .checked=${this.opening}
+                         @change=${(e: Event) => (this.opening = (e.target as HTMLInputElement).checked)}>
+                  <label class="form-check-label small" for=${`${prefix}Opening`}>Find the first digit together; turns and times start after it</label>
+                </div>` : html`
                 ${this.choice("Start", START_MODES, this.start, v => START_LABEL[v], v => (this.start = v), `${prefix}Start`)}
                 <p class="form-text mt-0">${this.start === "together"
                   ? "Everybody who joins taps Ready; when all are ready a 5 second countdown starts the game for all of them. Nobody can join once it has started."
@@ -1354,7 +1361,7 @@ export class SudokuGame extends PageElement {
     if (this.racing) return this.raceStrip(round);
     void this.clock;
     const totals = this.sudoku.standings();
-    const times = new Map(round.turnTotals().map(t => [t.clientId, t.total]));
+    const times = new Map(round.turnTotals(this.sudoku.spec?.opening).map(t => [t.clientId, t.total]));
     const rows = [...this.sudoku.players.values()]
       .filter(p => this.sudoku.isOnline(p.clientId) || totals.has(p.clientId))
       .map(p => ({ player: p, points: totals.get(p.clientId) ?? 0 }))
@@ -1520,7 +1527,7 @@ export class SudokuGame extends PageElement {
     const series = spec.seriesTotal > 1;
     const { names, points } = this.bestOf(series ? this.sudoku.standings() : new Map(round.scores().map(s => [s.clientId, s.points])));
     if (spec.turns) {
-      const best = rankTurns(round.turnTotals())[0];
+      const best = rankTurns(round.turnTotals(spec.opening))[0];
       return html`<div class="sdk-solved" role="status" id="sudokuBanner">Puzzle solved! ${best?.ranked ? html`Winner: <strong>${this.nameOf(best.clientId)}</strong> (${formatTime(best.total)})` : nothing}</div>`;
     }
     if (status === "between") {
@@ -1608,7 +1615,7 @@ export class SudokuGame extends PageElement {
     return html`
       <section class="sdk-done" id="sudokuDone" aria-label="Times">
         <ul class="sdk-done-scores">
-          ${rankTurns(round.turnTotals()).map(t => html`
+          ${rankTurns(round.turnTotals(this.sudoku.spec!.opening)).map(t => html`
             <li data-done-player=${this.nameOf(t.clientId)} class=${this.sudoku.isOnline(t.clientId) ? "" : "offline"}>
               <span class="sdk-dot" style="background: ${this.color(t.clientId)}"></span>
               <span class="sdk-name">${this.nameOf(t.clientId)}${t.clientId === this.sudoku.clientId ? " (you)" : ""}</span>
@@ -1627,6 +1634,7 @@ export class SudokuGame extends PageElement {
   /** In the strip of a game of turns: whose turn it is and how long it has taken. */
   private turnLine() {
     void this.clock;
+    if (!this.racing && this.sudoku.opening && this.sudoku.status === "playing") return html`<li class="sdk-turn mine" id="sudokuTurn" role="status">Find the first digit together</li>`;
     const player = this.sudoku.turnPlayer;
     if (this.racing || !player) return nothing;
     const mine = player === this.sudoku.clientId;
