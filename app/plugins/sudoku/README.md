@@ -227,6 +227,8 @@ Races) which pauses when you look away.
 The set-up has a **Play** choice: "All at once" (the rules above) or "In turns" (`turns` in the spec). In turns:
 
 - A game of turns is always one puzzle, starts together (the countdown) and uses instant check.
+- Who begins is chance in the first game; each next game of turns in the room is begun by the next player
+  (`first` in the spec).
 - One correct digit per turn, in the order the players joined (`turnOf` in `sudoku.series.ts`). A player who
   left or is racing is passed over. Notes and colours can be made at any time.
 - The time of a turn is measured on the mover's own screen and travels with the digit (`ms`, `seq` in

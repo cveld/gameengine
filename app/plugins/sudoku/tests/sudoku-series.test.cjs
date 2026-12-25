@@ -103,6 +103,8 @@ test("turns go round in the order players joined, passing over who left", () => 
   assert.equal(turnOf(order, id => id !== "b", "a"), "c", "b left");
   assert.equal(turnOf(order, id => id === "a", "a"), "a", "alone it stays your turn");
   assert.equal(turnOf(order, () => false, "a"), undefined);
+  assert.equal(turnOf(order, () => false), undefined);
+  assert.deepEqual([0, 1, 2, 3].map(first => turnOf(order, all, undefined, first)), ["a", "b", "c", "a"], "who begins rotates");
 });
 
 test("a game of turns adds up each player's time, a wrong digit costs 30 seconds and the lowest total wins", () => {
@@ -124,4 +126,14 @@ test("a game of turns adds up each player's time, a wrong digit costs 30 seconds
   // A late joiner with one quick digit does not beat players who took far more turns.
   const late = logic.rankTurns([{ clientId: "a", turns: 8, total: 50_000 }, { clientId: "z", turns: 1, total: 100 }]);
   assert.deepEqual(late.map(t => [t.clientId, t.ranked]), [["a", true], ["z", false]]);
+});
+
+test("who begins a game of turns is chance the first time and then goes round", () => {
+  const turns = { ...setup, turns: true };
+  const one = firstSpec(turns, 1234);
+  assert.equal(one.first, 234);
+  const two = series.newGameSpec(one, turns, 99);
+  assert.equal(two.first, 235);
+  assert.equal(series.newGameSpec(two, turns, 7).first, 236);
+  assert.equal(series.newGameSpec(two, setup, 7).first, undefined, "not a game of turns");
 });

@@ -40,6 +40,8 @@ export interface RoundSpec extends Setup {
   seed: number;
   seriesIndex: number;
   seriesSeed: number;
+  /** A game of turns: who takes the first turn, as a place in the join order (taken modulo the players present). */
+  first?: number;
 }
 
 /** The seed of the k-th puzzle (1-based) of a series: every client derives the same one. */
@@ -49,7 +51,8 @@ export function deriveSeed(seriesSeed: number, index: number): number {
 
 /** The first puzzle of a game. `n` is the counter value to give it. */
 export function firstSpec(setup: Setup, seriesSeed: number, n = 1): RoundSpec {
-  return { ...setup, n, seed: deriveSeed(seriesSeed, 1), seriesIndex: 1, seriesSeed };
+  // The first game of turns picks its starter by chance.
+  return { ...setup, n, seed: deriveSeed(seriesSeed, 1), seriesIndex: 1, seriesSeed, ...(setup.turns ? { first: seriesSeed % 1000 } : {}) };
 }
 
 /** The puzzle after `spec` in its series, or undefined after the last one. */
@@ -61,7 +64,9 @@ export function nextSpec(spec: RoundSpec): RoundSpec | undefined {
 
 /** A new game that replaces the current one in the same room ("New game"): a fresh set-up, seed and counter value. */
 export function newGameSpec(spec: RoundSpec, setup: Setup, seed: number): RoundSpec {
-  return firstSpec(setup, seed, spec.n + 1);
+  const next = firstSpec(setup, seed, spec.n + 1);
+  // After a game of turns the next player in line begins.
+  return setup.turns && spec.first !== undefined ? { ...next, first: spec.first + 1 } : next;
 }
 
 /** The `n` of the first puzzle of the game `spec` belongs to. */
@@ -106,9 +111,14 @@ export function leaderMove(phase: Phase, members: readonly Member[]): Phase | un
 /**
  * Whose turn it is: the first of the players present, in the order they joined, after whoever took the
  * last turn (`last`); somebody who left is passed over. `order` holds everybody, also those who left.
+ * Before the first turn `first` picks among those present.
  */
-export function turnOf(order: readonly Member[], present: (id: string) => boolean, last?: string): string | undefined {
+export function turnOf(order: readonly Member[], present: (id: string) => boolean, last?: string, first = 0): string | undefined {
   const sorted = [...order].sort((a, b) => a.joinedAt - b.joinedAt || (a.clientId < b.clientId ? -1 : 1));
+  if (last === undefined) {
+    const here = sorted.filter(m => present(m.clientId));
+    return here[first % here.length]?.clientId;
+  }
   const from = sorted.findIndex(m => m.clientId === last) + 1;
   return [...sorted.slice(from), ...sorted.slice(0, from)].find(m => present(m.clientId))?.clientId;
 }

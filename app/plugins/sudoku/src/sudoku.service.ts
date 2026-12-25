@@ -210,7 +210,7 @@ export class SudokuService {
   get turnPlayer(): string | undefined {
     const round = this.round;
     if (!this.spec?.turns || !round || this.status !== "playing") return undefined;
-    return turnOf([...this.players.values()], id => this.isOnline(id) && !this.players.get(id)?.racing, round.lastMover());
+    return turnOf([...this.players.values()], id => this.isOnline(id) && !this.players.get(id)?.racing, round.lastMover(), this.spec.first);
   }
 
   /** How long the turn going on has taken. */

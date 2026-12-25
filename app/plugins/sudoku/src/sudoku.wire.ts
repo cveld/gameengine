@@ -128,7 +128,7 @@ export function cleanSpec(value: unknown): RoundSpec | undefined {
   const seriesIndex = v.seriesIndex ?? 1;
   const seriesSeed = v.seriesSeed ?? id.seed;
   if (!isInt(seriesIndex) || seriesIndex < 1 || seriesIndex > seriesTotal || !isInt(seriesSeed) || seriesSeed < 0 || seriesSeed > 0xffffffff) return undefined;
-  return { ...id, difficulty, mode, size, start, seriesTotal, seriesIndex, seriesSeed, ...(v.turns === true ? { turns: true } : {}) };
+  return { ...id, difficulty, mode, size, start, seriesTotal, seriesIndex, seriesSeed, ...(v.turns === true ? { turns: true, ...(isInt(v.first) && v.first >= 0 && v.first <= 1e6 ? { first: v.first } : {}) } : {}) };
 }
 
 /** A snapshot with its arrays capped; undefined when it is not shaped like one. */

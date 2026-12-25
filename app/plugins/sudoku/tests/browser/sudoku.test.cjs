@@ -131,7 +131,7 @@ test("sudoku: the room has one clock for the puzzle, the same for late joiners a
 });
 
 test("sudoku: in a game of turns players place a digit one after the other and the lowest total time wins", { skip }, async () => {
-  const a = await page({ viewport: { width: 1100, height: 900 } }), b = await page({ viewport: { width: 1100, height: 900 } });
+  let a = await page({ viewport: { width: 1100, height: 900 } }), b = await page({ viewport: { width: 1100, height: 900 } });
   await a.goto(`${site.origin}/sudoku?room=TURN`);
   await a.fill("#sudokuName", "Ann");
   await a.click("#sudokuJoin");
@@ -148,8 +148,12 @@ test("sudoku: in a game of turns players place a digit one after the other and t
   await a.waitForSelector('[data-player="Bob"]');
   await a.click("#sudokuReady");
   await b.click("#sudokuReady");
-  await a.waitForSelector("#sudokuTurn:has-text('Your turn')", { timeout: 15000 });
-  await b.waitForSelector("#sudokuTurn:has-text('Ann')", { timeout: 15000 });
+  // Chance picks who begins: from here on `a` is that player and `b` the other.
+  for (const p of [a, b]) await p.waitForSelector("#sudokuTurn", { timeout: 15000 });
+  if (!(await a.$("#sudokuTurn.mine"))) [a, b] = [b, a];
+  const nameOf = p => p.evaluate(() => document.querySelector("sudoku-game").sudoku.name);
+  const [starter, second] = [await nameOf(a), await nameOf(b)];
+  await b.waitForSelector(`#sudokuTurn:has-text('${starter}')`);
 
   const empty = p => p.evaluate(() => {
     const round = document.querySelector("sudoku-game").sudoku.round;
@@ -167,10 +171,10 @@ test("sudoku: in a game of turns players place a digit one after the other and t
   await a.waitForTimeout(1200);
   await place(a, first);
   await b.waitForSelector("#sudokuTurn:has-text('Your turn')");
-  await a.waitForSelector("#sudokuTurn:has-text('Bob')");
+  await a.waitForSelector(`#sudokuTurn:has-text('${second}')`);
   await place(b, await empty(b));
   await a.waitForSelector("#sudokuTurn:has-text('Your turn')");
-  assert.match(await a.textContent('.sdk-strip [data-player="Ann"] .sdk-points'), /0:0[1-9]/);
+  assert.match(await a.textContent(`.sdk-strip [data-player="${starter}"] .sdk-points`), /0:0[1-9]/);
 
   // Solving the rest turn by turn ends in the list of times.
   for (let turn = 0; turn < 81; turn++) {
@@ -183,8 +187,13 @@ test("sudoku: in a game of turns players place a digit one after the other and t
       if (cell >= 0) game.sudoku.fill(cell, round.puzzle.solution[cell]);
     });
   }
-  for (const p of [a, b]) await p.waitForSelector(".sdk-solved:has-text('Winner: Bob')");
-  assert.equal(await a.locator("#sudokuDone li").first().getAttribute("data-done-player"), "Bob", "the lowest time on top");
+  for (const p of [a, b]) await p.waitForSelector(`.sdk-solved:has-text('Winner: ${second}')`);
+  assert.equal(await a.locator("#sudokuDone li").first().getAttribute("data-done-player"), second, "the lowest time on top");
+  // The next puzzle is begun by the other player.
+  await a.click("#sudokuStartPuzzle");
+  for (const p of [a, b]) await p.click("#sudokuReady");
+  await b.waitForSelector("#sudokuTurn.mine", { timeout: 15000 });
+  await a.waitForSelector(`#sudokuTurn:has-text('${second}')`);
   for (const p of [a, b]) await p.context().close();
 });
 
