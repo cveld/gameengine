@@ -1,10 +1,10 @@
 import { UserType } from "@/engine/messages";
 import { Emitter, newId, Value } from "@/engine/observable";
 import { signalr } from "@/engine/signalr";
-import { Round, supersedes, type Difficulty, type FillResult, type RuleMode } from "./sudoku.logic";
+import { Round, supersedes, type Difficulty, type FillResult, type RuleMode, cleanTurn, type Turn } from "./sudoku.logic";
 import type { SavedSession } from "./sudoku.session";
 import {
-  COUNTDOWN_MS, firstSpec, leaderMove, leaderOf, mergeResults, nextSpec, recordResult, newGameSpec, firstN, roundFromSpec, totalsFrom,
+  COUNTDOWN_MS, firstSpec, leaderMove, leaderOf, turnOf, mergeResults, nextSpec, recordResult, newGameSpec, firstN, roundFromSpec, totalsFrom,
   type Member, type Phase, type Results, type RoundSpec, type Setup
 } from "./sudoku.series";
 import {
@@ -100,6 +100,10 @@ export class SudokuService {
   /** When the puzzle on the board began to be played (on our own clock), and when it was solved. */
   private playStart?: number;
   private playEnd?: number;
+  /** The turn going on (a key of puzzle, turn number and player) and when we saw it begin, on our own clock. */
+  private turn?: { key: string; since: number };
+  /** The turn of the saved session: taken up again when the game still is at it. */
+  private savedTurn?: { key: string; since: number };
   private lastSeen = new Map<string, number>();
   private online = new Set<string>();
   private timer?: number;
@@ -202,6 +206,30 @@ export class SudokuService {
     return Math.max(0, (this.playEnd ?? Date.now()) - this.playStart);
   }
 
+  /** In a game of turns: whose turn it is now. */
+  get turnPlayer(): string | undefined {
+    const round = this.round;
+    if (!this.spec?.turns || !round || this.status !== "playing") return undefined;
+    return turnOf([...this.players.values()], id => this.isOnline(id) && !this.players.get(id)?.racing, round.lastMover());
+  }
+
+  /** How long the turn going on has taken. */
+  turnMs(): number {
+    return this.turn ? Math.max(0, Date.now() - this.turn.since) : 0;
+  }
+
+  /** A new turn starts to count the moment we see it. */
+  private followTurn(): void {
+    const round = this.round, player = this.turnPlayer;
+    if (!round || !player) {
+      this.turn = undefined;
+      return;
+    }
+    const key = `${round.key}:${round.turnCount()}:${player}`;
+    if (this.turn?.key === key) return;
+    this.turn = { key, since: this.savedTurn?.key === key ? this.savedTurn.since : Date.now() };
+  }
+
   /** Total points per player over the series so far (the current puzzle included). */
   standings(): Map<string, number> {
     // A series counts its own puzzles; otherwise the room's total over every puzzle since the last reset.
@@ -251,6 +279,8 @@ export class SudokuService {
     this.recorded = undefined;
     this.playStart = undefined;
     this.playEnd = undefined;
+    this.turn = undefined;
+    this.savedTurn = undefined;
     this.players.clear();
     this.lastSeen.clear();
     this.online.clear();
@@ -266,6 +296,7 @@ export class SudokuService {
       this.epoch = restore.epoch;
       if (restore.startedAt !== undefined) this.playStart = restore.startedAt;
       if (restore.finishedAt !== undefined) this.playEnd = restore.finishedAt;
+      this.savedTurn = restore.turn;
       mergeResults(this.results, cleanResults(restore.results));
     } else if (create) {
       this.adopt(firstSpec(create, randomSeed()));
@@ -379,10 +410,15 @@ export class SudokuService {
     const round = this.round;
     if (!round || this.phase !== "playing" || round.isLocked(cell)) return undefined;
     if (digit === 0 && (round.mode !== "free" || round.value(cell) === 0)) return undefined;
+    let turn: Turn | undefined;
+    if (this.spec?.turns) {
+      if (this.turnPlayer !== this.clientId) return undefined;
+      turn = { ms: Math.round(this.turnMs()), seq: round.turnCount() + 1 };
+    }
     const ts = Date.now();
-    const result = round.applyFill(cell, digit, this.clientId, ts);
+    const result = round.applyFill(cell, digit, this.clientId, ts, turn);
     if (result === "ignored") return undefined;
-    this.send(SudokuOps.fill, { n: round.n, seed: round.seed, clientId: this.clientId, cell, digit, ts } satisfies FillPayload);
+    this.send(SudokuOps.fill, { n: round.n, seed: round.seed, clientId: this.clientId, cell, digit, ts, ...turn } satisfies FillPayload);
     this.feedback.emit({ cell, ok: result !== "wrong", mine: true });
     this.changed();
     return result;
@@ -396,7 +432,7 @@ export class SudokuService {
       room: this.room, name: this.name, clientId: this.clientId, joinedAt: this.joinedAt,
       round: this.spec, snapshot: round.snapshot(), players: [...this.players.values()],
       phase: this.phase, epoch: this.epoch, ready: this.ready, results: resultsToWire(this.results), scoresFrom: this.scoresFrom,
-      ...(this.playStart !== undefined ? { startedAt: this.playStart } : {}), ...(this.playEnd !== undefined ? { finishedAt: this.playEnd } : {})
+      ...(this.turn ? { turn: this.turn } : {}), ...(this.playStart !== undefined ? { startedAt: this.playStart } : {}), ...(this.playEnd !== undefined ? { finishedAt: this.playEnd } : {})
     };
   }
 
@@ -543,7 +579,7 @@ export class SudokuService {
     const next = this.spec && nextSpec(this.spec);
     if (next && this.round.isComplete() && id.n === next.n && id.seed === next.seed) this.advance();
     if (!this.round || id.n !== this.round.n || id.seed !== this.round.seed) return;
-    const result = this.round.applyFill(payload.cell, payload.digit, payload.clientId, payload.ts);
+    const result = this.round.applyFill(payload.cell, payload.digit, payload.clientId, payload.ts, cleanTurn(payload.ms, payload.seq));
     if (result === "ignored") return;
     this.feedback.emit({ cell: payload.cell, ok: result !== "wrong", mine: false });
     this.changed();
@@ -608,7 +644,8 @@ export class SudokuService {
     if (!round || !spec || this.phase !== "playing" || !round.isComplete() || this.recorded === round.key) return;
     this.recorded = round.key;
     this.playEnd ??= Date.now();
-    recordResult(this.results, round.n, round.scores());
+    // A game of turns is won on time, not on points: it does not count towards the room's scores.
+    if (!spec.turns) recordResult(this.results, round.n, round.scores());
     if (spec.seriesIndex < spec.seriesTotal) this.endsAt = Date.now() + COUNTDOWN_MS;
   }
 
@@ -619,14 +656,14 @@ export class SudokuService {
     if (!this.room || !spec) return undefined;
     return {
       code: this.room, host: this.name, size: spec.size, start: spec.start, seriesTotal: spec.seriesTotal, seriesIndex: spec.seriesIndex,
-      difficulty: spec.difficulty, mode: spec.mode, players: this.members.length, phase: this.phase,
+      difficulty: spec.difficulty, mode: spec.mode, players: this.members.length, phase: this.phase, ...(spec.turns ? { turns: true } : {}),
       open: spec.start === "free" || this.phase === "waiting"
     };
   }
 
   private lobbyKey(): string {
     const g = this.lobbyGame();
-    return g ? [g.players, g.phase, g.seriesIndex, g.open, g.host, g.size, g.seriesTotal, g.start, g.difficulty, g.mode].join() : "";
+    return g ? [g.players, g.phase, g.seriesIndex, g.open, g.host, g.size, g.seriesTotal, g.start, g.difficulty, g.mode, g.turns].join() : "";
   }
 
   private announceLobby() {
@@ -639,6 +676,7 @@ export class SudokuService {
 
   protected changed() {
     this.checkSolved();
+    this.followTurn();
     this.version.set(this.version.value + 1);
   }
 

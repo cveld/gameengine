@@ -26,6 +26,8 @@ export interface Setup {
   mode: RuleMode;
   /** A race puzzle: played alone against the clock (never sent to a room, see sudoku.race.ts). */
   race?: boolean;
+  /** Players take turns placing a digit; the time each takes adds up and the lowest wins (see `turnOf`). */
+  turns?: boolean;
 }
 
 /**
@@ -97,6 +99,18 @@ export function leaderMove(phase: Phase, members: readonly Member[]): Phase | un
   if (phase === "waiting" && allReady(members)) return "countdown";
   if (phase === "countdown" && !allReady(members)) return "waiting";
   return undefined;
+}
+
+// --- Turns ------------------------------------------------------------------------
+
+/**
+ * Whose turn it is: the first of the players present, in the order they joined, after whoever took the
+ * last turn (`last`); somebody who left is passed over. `order` holds everybody, also those who left.
+ */
+export function turnOf(order: readonly Member[], present: (id: string) => boolean, last?: string): string | undefined {
+  const sorted = [...order].sort((a, b) => a.joinedAt - b.joinedAt || (a.clientId < b.clientId ? -1 : 1));
+  const from = sorted.findIndex(m => m.clientId === last) + 1;
+  return [...sorted.slice(from), ...sorted.slice(0, from)].find(m => present(m.clientId))?.clientId;
 }
 
 // --- Results over a series --------------------------------------------------------

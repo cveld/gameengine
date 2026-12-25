@@ -222,6 +222,19 @@ own clocks say (`playedMs`, `shareClock` in `sudoku.service.ts`). The start and 
 session (`startedAt`, `finishedAt`), so a reload does not restart the clock. The race has its own clock (see
 Races) which pauses when you look away.
 
+### Taking turns
+
+The set-up has a **Play** choice: "All at once" (the rules above) or "In turns" (`turns` in the spec). In turns:
+
+- A game of turns is always one puzzle, starts together (the countdown) and uses instant check.
+- One correct digit per turn, in the order the players joined (`turnOf` in `sudoku.series.ts`). A player who
+  left or is racing is passed over. Notes and colours can be made at any time.
+- The time of a turn is measured on the mover's own screen and travels with the digit (`ms`, `seq` in
+  `sudoku.fill` and in the entries of `sudoku.sync`). A wrong digit does not end the turn and costs 30 seconds.
+- The lowest total wins (`rankTurns` in `sudoku.logic.ts`). Only players with at least half as many turns as
+  the busiest one compete, so joining late with one quick digit does not win.
+- Times are not points: a game of turns does not count towards the room's scores.
+
 ### Resuming
 
 The session (room, player identity, the puzzle with its setup, all digits, the

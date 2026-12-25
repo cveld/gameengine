@@ -239,10 +239,44 @@ export interface Entry {
   by: string;
   ts: number;
   digit: number;
+  /** In a game of turns: how long this turn took, and its number (1 for the first turn of the puzzle). */
+  turn?: Turn;
 }
 
-/** [cell, by, ts, digit]; `digit` is missing in older messages and then means the solution digit. */
-export type EntryRecord = [cell: number, by: string, ts: number, digit?: number];
+export interface Turn {
+  ms: number;
+  seq: number;
+}
+
+/** A player's turns on one puzzle: the time they took, and that time with the penalty for wrong digits added. */
+export interface TurnTotal {
+  clientId: string;
+  turns: number;
+  ms: number;
+  mistakes: number;
+  total: number;
+}
+
+/** A wrong digit does not end the turn; it adds this much to the player's time. */
+export const TURN_PENALTY_MS = 30_000;
+
+export function cleanTurn(ms: unknown, seq: unknown): Turn | undefined {
+  return Number.isInteger(ms) && (ms as number) >= 0 && (ms as number) <= 24 * 60 * 60 * 1000 && Number.isInteger(seq) && (seq as number) >= 1 && (seq as number) <= CELLS
+    ? { ms: ms as number, seq: seq as number } : undefined;
+}
+
+/**
+ * Who wins a game of turns, best first: the lowest time. Somebody who joined late took few turns and so
+ * has little time: only players with at least half as many turns as the busiest one compete (`ranked`).
+ */
+export function rankTurns(totals: readonly TurnTotal[]): (TurnTotal & { ranked: boolean })[] {
+  const most = Math.max(0, ...totals.map(t => t.turns));
+  return totals.map(t => ({ ...t, ranked: t.turns > 0 && t.turns * 2 >= most }))
+    .sort((a, b) => Number(b.ranked) - Number(a.ranked) || a.total - b.total);
+}
+
+/** [cell, by, ts, digit, turn ms, turn number]; `digit` is missing in older messages and then means the solution digit. */
+export type EntryRecord = [cell: number, by: string, ts: number, digit?: number, ms?: number, seq?: number];
 export type MistakeEntry = [by: string, count: number];
 
 export interface Snapshot {
@@ -351,7 +385,7 @@ export class Round {
   }
 
   /** Applies a player's attempt; digit 0 erases (free mode). Out-of-range input and locked cells are ignored. */
-  applyFill(cell: number, digit: number, by: string, ts: number): FillResult {
+  applyFill(cell: number, digit: number, by: string, ts: number, turn?: Turn): FillResult {
     if (!Number.isInteger(cell) || cell < 0 || cell >= this.cells) return "ignored";
     if (!Number.isInteger(digit) || digit < 0 || digit > this.size || typeof by !== "string" || !Number.isInteger(ts)) return "ignored";
     if (this.isGiven(cell) || (digit === 0 && this.mode !== "free")) return "ignored";
@@ -360,7 +394,7 @@ export class Round {
       this.mistakes.set(by, (this.mistakes.get(by) ?? 0) + 1);
       return "wrong";
     }
-    this.place(cell, { by, ts, digit });
+    this.place(cell, { by, ts, digit, ...(turn ? { turn } : {}) });
     return digit === 0 ? "erased" : correct ? "correct" : "wrong";
   }
 
@@ -380,23 +414,56 @@ export class Round {
 
   snapshot(): Snapshot {
     return {
-      claims: [...this.entries].map(([cell, e]): EntryRecord => [cell, e.by, e.ts, e.digit]),
+      claims: [...this.entries].map(([cell, e]): EntryRecord => (e.turn ? [cell, e.by, e.ts, e.digit, e.turn.ms, e.turn.seq] : [cell, e.by, e.ts, e.digit])),
       mistakes: [...this.mistakes]
     };
   }
 
   /** Merges what another player knows. Garbage is skipped. */
   merge(snapshot: Snapshot): void {
-    for (const [cell, by, ts, digit = this.puzzle.solution[cell]] of snapshot.claims) {
+    for (const [cell, by, ts, digit = this.puzzle.solution[cell], ms, seq] of snapshot.claims) {
       if (!Number.isInteger(cell) || cell < 0 || cell >= this.cells || this.isGiven(cell)) continue;
       if (typeof by !== "string" || by.length > 64 || !Number.isInteger(ts) || !Number.isInteger(digit) || digit < 0 || digit > this.size) continue;
       // Wrong digits and erasures only exist in free mode.
       if (this.mode === "check" && digit !== this.puzzle.solution[cell]) continue;
-      this.place(cell, { by, ts, digit });
+      const turn = cleanTurn(ms, seq);
+      this.place(cell, { by, ts, digit, ...(turn ? { turn } : {}) });
     }
     for (const [by, count] of snapshot.mistakes) {
       if (typeof by === "string" && Number.isInteger(count) && count > (this.mistakes.get(by) ?? 0)) this.mistakes.set(by, count);
     }
+  }
+
+  /** Turns taken on this puzzle. */
+  turnCount(): number {
+    let n = 0;
+    for (const e of this.entries.values()) n = Math.max(n, e.turn?.seq ?? 0);
+    return n;
+  }
+
+  /** Who took the latest turn (undefined before the first). */
+  lastMover(): string | undefined {
+    let last: Entry | undefined;
+    for (const e of this.entries.values()) if (e.turn && (!last?.turn || e.turn.seq > last.turn.seq || (e.turn.seq === last.turn.seq && e.by > last.by))) last = e;
+    return last?.by;
+  }
+
+  turnTotals(): TurnTotal[] {
+    const byPlayer = new Map<string, TurnTotal>();
+    const of = (clientId: string) => {
+      let t = byPlayer.get(clientId);
+      if (!t) byPlayer.set(clientId, (t = { clientId, turns: 0, ms: 0, mistakes: 0, total: 0 }));
+      return t;
+    };
+    for (const e of this.entries.values()) {
+      if (!e.turn) continue;
+      const t = of(e.by);
+      t.turns++;
+      t.ms += e.turn.ms;
+    }
+    for (const [by, count] of this.mistakes) of(by).mistakes = count;
+    for (const t of byPlayer.values()) t.total = t.ms + t.mistakes * TURN_PENALTY_MS;
+    return [...byPlayer.values()];
   }
 
   /** Points: +10 per cell that shows the right digit (for the player who put it there), -5 per mistake in check mode. */

@@ -35,6 +35,8 @@ export interface SavedSession {
   /** When the puzzle began to be played, and when it was solved (this browser's clock): the room clock goes on after a reload. */
   startedAt?: number;
   finishedAt?: number;
+  /** A game of turns: the turn going on and when it began, so that a reload does not restart it. */
+  turn?: { key: string; since: number };
   marks?: SavedMarks;
   savedAt: number;
 }
@@ -75,7 +77,8 @@ export function loadSession(now = Date.now()): SavedSession | undefined {
     round, snapshot, players, phase: isPhase(s.phase) ? s.phase : "playing", epoch, ready: s.ready === true,
     results: resultsToWire(cleanResults(s.results)), scoresFrom: cleanScoresFrom(s.scoresFrom), marks: cleanMarks(s.marks), savedAt: s.savedAt,
     ...(isInt(s.startedAt) && s.startedAt > 0 && s.startedAt <= now ? { startedAt: s.startedAt } : {}),
-    ...(isInt(s.finishedAt) && s.finishedAt > 0 && s.finishedAt <= now ? { finishedAt: s.finishedAt } : {})
+    ...(isInt(s.finishedAt) && s.finishedAt > 0 && s.finishedAt <= now ? { finishedAt: s.finishedAt } : {}),
+    ...(s.turn && typeof s.turn.key === "string" && s.turn.key.length <= 128 && isInt(s.turn.since) && s.turn.since > 0 && s.turn.since <= now ? { turn: { key: s.turn.key, since: s.turn.since } } : {})
   };
 }
 

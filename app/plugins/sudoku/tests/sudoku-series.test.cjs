@@ -8,7 +8,7 @@ const load = require("../../../tests/helpers/load-typescript.cjs");
 
 const series = load(path.join(__dirname, "..", "src", "sudoku.series.ts"));
 const logic = load(path.join(__dirname, "..", "src", "sudoku.logic.ts"));
-const { deriveSeed, firstSpec, nextSpec, newGameSpec, firstN, roundFromSpec, leaderOf, allReady, leaderMove, recordResult, mergeResults, totals, totalsFrom, COUNTDOWN_MS } = series;
+const { turnOf, deriveSeed, firstSpec, nextSpec, newGameSpec, firstN, roundFromSpec, leaderOf, allReady, leaderMove, recordResult, mergeResults, totals, totalsFrom, COUNTDOWN_MS } = series;
 
 const setup = { size: 6, start: "together", seriesTotal: 5, difficulty: "easy", mode: "free" };
 
@@ -92,4 +92,36 @@ test("series results add up per player, and merging is order independent", () =>
   assert.deepEqual([...totalsFrom(ab, 0)].sort(), [...totals(ab)].sort());
   recordResult(ab, 1, [score("ann", 90)]);
   assert.equal(ab[1].ann, 100, "a lower later value does not lower a result");
+});
+
+test("turns go round in the order players joined, passing over who left", () => {
+  const order = [{ clientId: "c", joinedAt: 3 }, { clientId: "a", joinedAt: 1 }, { clientId: "b", joinedAt: 2 }];
+  const all = () => true;
+  assert.equal(turnOf(order, all), "a", "the first to join starts");
+  assert.equal(turnOf(order, all, "a"), "b");
+  assert.equal(turnOf(order, all, "c"), "a", "and round again");
+  assert.equal(turnOf(order, id => id !== "b", "a"), "c", "b left");
+  assert.equal(turnOf(order, id => id === "a", "a"), "a", "alone it stays your turn");
+  assert.equal(turnOf(order, () => false, "a"), undefined);
+});
+
+test("a game of turns adds up each player's time, a wrong digit costs 30 seconds and the lowest total wins", () => {
+  const round = new logic.Round(1, 5, "easy", "check", 6);
+  const empty = round.puzzle.givens.flatMap((d, i) => (d ? [] : [i]));
+  const right = i => round.puzzle.solution[i];
+  round.applyFill(empty[0], right(empty[0]), "a", 10, { ms: 4000, seq: 1 });
+  round.applyFill(empty[1], right(empty[1]), "b", 11, { ms: 9000, seq: 2 });
+  assert.equal(round.applyFill(empty[2], right(empty[2]) % 6 + 1, "a", 12, { ms: 500, seq: 3 }), "wrong");
+  round.applyFill(empty[2], right(empty[2]), "a", 13, { ms: 2000, seq: 3 });
+  assert.equal(round.turnCount(), 3);
+  assert.equal(round.lastMover(), "a");
+  const ranked = logic.rankTurns(round.turnTotals());
+  assert.deepEqual(ranked.map(t => [t.clientId, t.turns, t.total]), [["b", 1, 9000], ["a", 2, 36_000]]);
+  // Somebody else's copy of the round, brought up to date, says the same.
+  const copy = new logic.Round(1, 5, "easy", "check", 6);
+  copy.merge(round.snapshot());
+  assert.deepEqual(logic.rankTurns(copy.turnTotals()), ranked);
+  // A late joiner with one quick digit does not beat players who took far more turns.
+  const late = logic.rankTurns([{ clientId: "a", turns: 8, total: 50_000 }, { clientId: "z", turns: 1, total: 100 }]);
+  assert.deepEqual(late.map(t => [t.clientId, t.ranked]), [["a", true], ["z", false]]);
 });

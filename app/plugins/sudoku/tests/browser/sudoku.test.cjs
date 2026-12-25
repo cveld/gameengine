@@ -130,6 +130,64 @@ test("sudoku: the room has one clock for the puzzle, the same for late joiners a
   for (const p of [a, b]) await p.context().close();
 });
 
+test("sudoku: in a game of turns players place a digit one after the other and the lowest total time wins", { skip }, async () => {
+  const a = await page({ viewport: { width: 1100, height: 900 } }), b = await page({ viewport: { width: 1100, height: 900 } });
+  await a.goto(`${site.origin}/sudoku?room=TURN`);
+  await a.fill("#sudokuName", "Ann");
+  await a.click("#sudokuJoin");
+  await a.click("#sudokuTogether");
+  await a.waitForSelector("#sudokuStartHere", { timeout: 15000 });
+  await a.click('text=In turns');
+  await a.click("#sudokuStartHere");
+  await a.waitForSelector("#sudokuReady");
+  await b.goto(`${site.origin}/sudoku?room=TURN`);
+  await b.fill("#sudokuName", "Bob");
+  await b.click("#sudokuJoin");
+  await b.click("#sudokuTogether");
+  await b.waitForSelector("#sudokuReady", { timeout: 15000 });
+  await a.waitForSelector('[data-player="Bob"]');
+  await a.click("#sudokuReady");
+  await b.click("#sudokuReady");
+  await a.waitForSelector("#sudokuTurn:has-text('Your turn')", { timeout: 15000 });
+  await b.waitForSelector("#sudokuTurn:has-text('Ann')", { timeout: 15000 });
+
+  const empty = p => p.evaluate(() => {
+    const round = document.querySelector("sudoku-game").sudoku.round;
+    const cell = round.puzzle.givens.findIndex((d, i) => d === 0 && round.value(i) === 0);
+    return { cell, right: round.puzzle.solution[cell] };
+  });
+  const place = async (p, { cell, right }) => {
+    await p.click(`[data-cell="${cell}"]`);
+    await p.click(`.sdk-pad [data-digit="${right}"]`);
+  };
+  // Bob has to wait: nothing happens on his press.
+  const first = await empty(b);
+  await place(b, first);
+  await b.waitForSelector(`[data-cell="${first.cell}"].empty`);
+  await a.waitForTimeout(1200);
+  await place(a, first);
+  await b.waitForSelector("#sudokuTurn:has-text('Your turn')");
+  await a.waitForSelector("#sudokuTurn:has-text('Bob')");
+  await place(b, await empty(b));
+  await a.waitForSelector("#sudokuTurn:has-text('Your turn')");
+  assert.match(await a.textContent('.sdk-strip [data-player="Ann"] .sdk-points'), /0:0[1-9]/);
+
+  // Solving the rest turn by turn ends in the list of times.
+  for (let turn = 0; turn < 81; turn++) {
+    const p = turn % 2 ? b : a;
+    if (await p.$("#sudokuDone")) break;
+    await p.waitForFunction(() => document.querySelector("#sudokuDone") || document.querySelector("#sudokuTurn.mine"));
+    await p.evaluate(() => {
+      const game = document.querySelector("sudoku-game"), round = game.sudoku.round;
+      const cell = round.puzzle.givens.findIndex((d, i) => d === 0 && round.value(i) === 0);
+      if (cell >= 0) game.sudoku.fill(cell, round.puzzle.solution[cell]);
+    });
+  }
+  for (const p of [a, b]) await p.waitForSelector(".sdk-solved:has-text('Winner: Bob')");
+  assert.equal(await a.locator("#sudokuDone li").first().getAttribute("data-done-player"), "Bob", "the lowest time on top");
+  for (const p of [a, b]) await p.context().close();
+});
+
 // Everything below uses a single player. The grid, the solution and the board
 // state are read from the component, like a cheater would.
 const setup = async (viewport, room, name = "Solo", options = {}) => {

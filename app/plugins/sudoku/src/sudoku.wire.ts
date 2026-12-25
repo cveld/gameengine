@@ -70,6 +70,9 @@ export interface FillPayload extends RoundId {
   cell: number;
   digit: number;
   ts: number;
+  /** A game of turns: how long the turn took and its number. */
+  ms?: number;
+  seq?: number;
 }
 
 export interface FillFeedback {
@@ -91,6 +94,7 @@ export interface LobbyGame {
   mode: string;
   players: number;
   phase: string;
+  turns?: boolean;
   /** Can a newcomer still join? */
   open: boolean;
 }
@@ -124,7 +128,7 @@ export function cleanSpec(value: unknown): RoundSpec | undefined {
   const seriesIndex = v.seriesIndex ?? 1;
   const seriesSeed = v.seriesSeed ?? id.seed;
   if (!isInt(seriesIndex) || seriesIndex < 1 || seriesIndex > seriesTotal || !isInt(seriesSeed) || seriesSeed < 0 || seriesSeed > 0xffffffff) return undefined;
-  return { ...id, difficulty, mode, size, start, seriesTotal, seriesIndex, seriesSeed };
+  return { ...id, difficulty, mode, size, start, seriesTotal, seriesIndex, seriesSeed, ...(v.turns === true ? { turns: true } : {}) };
 }
 
 /** A snapshot with its arrays capped; undefined when it is not shaped like one. */
@@ -173,7 +177,7 @@ export function cleanLobbyGame(value: unknown): LobbyGame | undefined {
   if (!isDifficulty(g.difficulty) || !isRuleMode(g.mode) || !isInt(g.players) || g.players < 0 || g.players > 99 || !isPhase(g.phase)) return undefined;
   return {
     code: g.code, host: g.host.trim().substring(0, MAX_NAME_LENGTH) || "Player", size: g.size, start: g.start, seriesTotal: g.seriesTotal,
-    seriesIndex: g.seriesIndex, difficulty: g.difficulty, mode: g.mode, players: g.players, phase: g.phase, open: g.open === true
+    seriesIndex: g.seriesIndex, difficulty: g.difficulty, mode: g.mode, players: g.players, phase: g.phase, open: g.open === true, ...(g.turns === true ? { turns: true } : {})
   };
 }
 
