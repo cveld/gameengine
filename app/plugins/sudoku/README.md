@@ -174,7 +174,7 @@ Whoever starts a puzzle picks the **rules** (the mode travels with the puzzle):
 
 One fixed screen, no page scroll, on phones and desktops (`100dvh`, the board
 takes what is left, container units for the digit sizes). Layout: undo, redo,
-hints, menu | 3x3 pad | the four input modes; erase, Multi and back under the pad.
+hints, menu | 3x3 pad | the four input modes; Multi and erase under the pad.
 
 - **Digit**, **Corner notes**, **Centre notes**, **Colour**. Notes and colors are
   private to the player.
@@ -191,7 +191,7 @@ hints, menu | 3x3 pad | the four input modes; erase, Multi and back under the pa
 - **Find a digit:** with no cell selected a digit key highlights every cell with that digit; press it again
   (or beside the board) to stop.
 - **Several cells at once:** drag over cells (mouse or touch; the board uses `touch-action: none`), Ctrl/Shift-click to
-  toggle a cell, the **Multi** button next to erase to make plain taps add and
+  toggle a cell, the **Multi** button left of erase to make plain taps add and
   remove cells (for phones), Shift+arrows to extend. Digits, notes, colors and
   erase then apply to every selected cell; a note or color is removed from all of
   them when every selected cell already has it. One undo step reverts a whole press.

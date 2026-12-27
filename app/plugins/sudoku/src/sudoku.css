@@ -259,10 +259,8 @@
 .sdk-redo { grid-area: 2 / 1; }
 .sdk-hints { grid-area: 3 / 1; }
 .sdk-menu-btn { grid-area: 4 / 1; }
-.sdk-erase { grid-area: 4 / 2; }
-.sdk-multi { grid-area: 4 / 3; }
-.sdk-btn.sdk-back { grid-area: 4 / 4; justify-content: center; }
-.sdk-btn.sdk-back .sdk-back-label { display: none; }
+.sdk-multi { grid-area: 4 / 2; }
+.sdk-erase { grid-area: 4 / 3 / 5 / 5; }
 .sdk-btn.sdk-multi { gap: 4px; min-width: 0; font-size: calc(var(--btn-h) * 0.32); }
 .sdk-btn.sdk-multi.active { background: #0d6efd; border-color: #0d6efd; color: #fff; }
 .sdk-key[aria-pressed="true"] { background: #cfe2ff; border-color: #0d6efd; }
