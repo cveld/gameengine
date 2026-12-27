@@ -35,4 +35,20 @@ test("dancing links: step through the search, play it to the end, on every grid"
   await p.context().close();
 });
 
+test("dancing links: the room's menu links to it, and the way back returns to the room", { skip }, async () => {
+  const p = await page({ viewport: { width: 390, height: 800 } });
+  await p.goto(`${site.origin}/sudoku?room=DLXM`);
+  await p.fill("#sudokuName", "Ann");
+  await p.click("#sudokuJoin");
+  await p.click("#sudokuTogether");
+  await p.waitForSelector("#sudokuStartHere", { timeout: 15000 });
+  await p.click("#sudokuStartHere");
+  await p.click("#sudokuMenu");
+  await p.click("#sudokuMenuDancing");
+  await p.waitForSelector("#dlxGrid");
+  await p.click('a[href="/sudoku"]');
+  await p.waitForSelector(".sdk-board", { timeout: 15000 });
+  await p.context().close();
+});
+
 finish();

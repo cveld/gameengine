@@ -1498,6 +1498,7 @@ export class SudokuGame extends PageElement {
 
           <button class="btn btn-outline-danger w-100 mb-2" id="sudokuNew" @click=${() => this.openNewGame()}>New game…</button>
           <button class="btn btn-outline-primary w-100 mb-3" id="sudokuRace" @click=${() => this.openRace()}><i class="bi bi-stopwatch"></i> Race the clock…</button>
+          <a class="btn btn-outline-secondary w-100 mb-3" id="sudokuMenuDancing" href="/sudoku/dancing-links"><i class="bi bi-diagram-3"></i> Dancing Links solver</a>
 
           <div class="d-flex gap-2">
             <button class="btn btn-outline-secondary flex-grow-1" id="sudokuLeave" aria-label="Leave room" title="Leave room" @click=${() => this.exitRoom()}><i class="bi bi-box-arrow-left"></i></button>
