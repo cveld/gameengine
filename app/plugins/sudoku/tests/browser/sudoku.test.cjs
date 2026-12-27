@@ -286,6 +286,22 @@ test("sudoku: a digit pressed without a selection lights up every cell with that
   assert.equal(await p.locator(".sdk-cell.same").count(), await count(3), "the other digit takes over");
   await p.click('.sdk-pad [data-digit="3"]');
   assert.equal(await p.locator(".sdk-cell.same").count(), 0, "again to stop");
+
+  // Cells that show the digit as a note light up as well.
+  const [one, two] = await p.evaluate(() => {
+    const round = document.querySelector("sudoku-game").sudoku.round;
+    return round.values().flatMap((v, i) => (v === 0 ? [i] : [])).slice(0, 2);
+  });
+  for (const [cell, mode] of [[one, "corner"], [two, "centre"]]) {
+    await p.click(`[data-cell="${cell}"]`);
+    await p.click(`.sdk-mode[data-mode="${mode}"]`);
+    await p.click('.sdk-pad [data-digit="5"]');
+    await p.keyboard.press("Escape");
+  }
+  await p.click('.sdk-mode[data-mode="digit"]');
+  await p.click('.sdk-pad [data-digit="5"]');
+  assert.equal(await p.locator(".sdk-cell.same").count(), await count(5) + 2);
+  for (const cell of [one, two]) assert.equal(await p.locator(`[data-cell="${cell}"].same`).count(), 1);
   await p.context().close();
 });
 

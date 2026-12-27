@@ -1163,7 +1163,8 @@ export class SudokuGame extends PageElement {
       "sdk-cell",
       round.isGiven(cell) ? "given" : owner ? "claimed" : "empty",
       this.selection.includes(cell) ? "selected" : primary >= 0 && this.selection.every(c => geo.sees(cell, c)) ? "peer" : "",
-      value && (value === selectedValue || value === this.lit) ? "same" : "",
+      // A digit looked for (pressed without a selection) also counts where it shows as a note.
+      (value ? value === selectedValue || value === this.lit : !!m && (m.corner.has(this.lit) || m.centre.has(this.lit))) ? "same" : "",
       col === geo.size - 1 ? "last-col" : col % geo.boxCols === geo.boxCols - 1 ? "box-right" : "",
       row === geo.size - 1 ? "last-row" : row % geo.boxRows === geo.boxRows - 1 ? "box-bottom" : "",
       wrong ? "wrong" : "",
