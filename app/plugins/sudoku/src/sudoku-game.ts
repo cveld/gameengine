@@ -32,6 +32,11 @@ const START_LABEL: Record<StartMode, string> = { free: "Join anytime", together:
 const seriesLabel = (total: number) => (total === 1 ? "1 puzzle" : `Series of ${total}`);
 const sizeLabel = (size: number) => `${size}×${size}`;
 const titleCase = (s: string) => s[0].toUpperCase() + s.slice(1);
+/** The Dancing Links page with the board as it is filled in now: the givens and the digits that are right. */
+const solverLink = (round: Round) => {
+  const digits = (keep: (cell: number) => boolean) => Array.from({ length: round.cells }, (_, c) => (keep(c) ? round.value(c) : 0)).join("");
+  return `/sudoku/dancing-links?puzzle=${digits(c => round.isCorrect(c))}&given=${digits(c => round.isGiven(c))}`;
+};
 
 /** A player's private marks on one cell. */
 interface Marks {
@@ -1513,7 +1518,7 @@ export class SudokuGame extends PageElement {
 
           <button class="btn btn-outline-danger w-100 mb-2" id="sudokuNew" @click=${() => this.openNewGame()}>New game…</button>
           <button class="btn btn-outline-primary w-100 mb-3" id="sudokuRace" @click=${() => this.openRace()}><i class="bi bi-stopwatch"></i> Race the clock…</button>
-          <a class="btn btn-outline-secondary w-100 mb-3" id="sudokuMenuDancing" href="/sudoku/dancing-links"><i class="bi bi-diagram-3"></i> Dancing Links solver</a>
+          <a class="btn btn-outline-secondary w-100 mb-3" id="sudokuMenuDancing" href=${solverLink(round)}><i class="bi bi-diagram-3"></i> Dancing Links solver</a>
 
           <div class="d-flex gap-2">
             <button class="btn btn-outline-secondary flex-grow-1" id="sudokuLeave" aria-label="Leave room" title="Leave room" @click=${() => this.exitRoom()}><i class="bi bi-box-arrow-left"></i></button>

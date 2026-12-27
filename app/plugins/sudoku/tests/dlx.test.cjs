@@ -7,7 +7,7 @@ const path = require("node:path");
 const load = require("../../../tests/helpers/load-typescript.cjs");
 
 const src = file => path.join(__dirname, "..", "src", file);
-const { Dlx, GRIDS, smallPuzzle } = load(src("dlx.ts"));
+const { Dlx, GRIDS, readPuzzle, smallPuzzle } = load(src("dlx.ts"));
 const logic = load(src("sudoku.logic.ts"));
 const links = m => JSON.stringify([m.left, m.right, m.up, m.down, m.count, m.hidden]);
 
@@ -47,4 +47,9 @@ test("a small puzzle has one solution, and clashing givens are refused", () => {
   assert.ok(m.give(puzzle));
   assert.equal(m.countSolutions(2), 1);
   assert.equal(new Dlx(GRIDS[4]).give([1, 1]), false);
+});
+
+test("a puzzle from the address is read only when it makes sense", () => {
+  assert.deepEqual(readPuzzle("1000000000000002"), { size: 4, values: [1, ...Array(14).fill(0), 2] });
+  for (const bad of [null, "", "12", "5000000000000000", "1100000000000000", "x".repeat(16)]) assert.equal(readPuzzle(bad), undefined, String(bad));
 });

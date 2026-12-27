@@ -43,9 +43,19 @@ test("dancing links: the room's menu links to it, and the way back returns to th
   await p.click("#sudokuTogether");
   await p.waitForSelector("#sudokuStartHere", { timeout: 15000 });
   await p.click("#sudokuStartHere");
+  // Fill in one digit: the solver gets the board as it is now.
+  const board = await p.evaluate(() => {
+    const game = document.querySelector("sudoku-game"), round = game.sudoku.round;
+    const cell = round.puzzle.givens.indexOf(0);
+    game.sudoku.fill(cell, round.puzzle.solution[cell]);
+    return { values: round.values().map(v => (v ? String(v) : "")), cell };
+  });
   await p.click("#sudokuMenu");
   await p.click("#sudokuMenuDancing");
   await p.waitForSelector("#dlxGrid");
+  assert.deepEqual((await p.locator("#dlxGrid > div").allTextContents()).map(t => t.trim()), board.values);
+  assert.equal(await p.locator("#dlxGrid > div.entered").count(), 1);
+  assert.equal(await p.getAttribute(`#dlxGrid > div[data-cell="${board.cell}"]`, "class").then(c => c.includes("entered")), true);
   await p.click('a[href="/sudoku"]');
   await p.waitForSelector(".sdk-board", { timeout: 15000 });
   await p.context().close();

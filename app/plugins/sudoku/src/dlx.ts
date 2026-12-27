@@ -223,6 +223,14 @@ export class Dlx {
   }
 }
 
+/** A grid from the address: one character per cell, 0 empty. Undefined when malformed or when digits clash. */
+export function readPuzzle(text: string | null): { size: 4 | 6 | 9; values: number[] } | undefined {
+  const size = ([4, 6, 9] as const).find(s => s * s === text?.length);
+  if (!text || !size || [...text].some(c => !(c >= "0" && c <= String(size)))) return undefined;
+  const values = [...text].map(Number);
+  return new Dlx(GRIDS[size]).give(values) ? { size, values } : undefined;
+}
+
 /** A random puzzle with one solution, for the sizes the game itself does not make (4x4). */
 export function smallPuzzle(grid: Grid, givens: number, random: () => number = Math.random): number[] {
   const shuffle = <T>(items: T[]): T[] => {

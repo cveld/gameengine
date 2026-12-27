@@ -10,6 +10,7 @@
 .dlx-grid div.box-left { border-left: 2px solid #212529; }
 .dlx-grid div.box-top { border-top: 2px solid #212529; }
 .dlx-grid div.given { font-weight: 700; background: #e9ecef; }
+.dlx-grid div.entered { font-weight: 700; color: #198754; background: #e9ecef; }
 .dlx-grid div.placed { color: #0d6efd; background: #fff3cd; }
 .dlx-grid div.lit { background: #9eeaf9; }
 .dlx-grid div.bad { background: #f1aeb5; }

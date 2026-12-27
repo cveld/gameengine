@@ -254,7 +254,8 @@ replaces a stale local one when they answer the join.
 
 `/sudoku/dancing-links` (linked at the bottom of the lobby and in the room's menu) shows Knuth's Algorithm X with dancing links
 solving a puzzle: the grid, the exact cover matrix on a canvas (on 4x4 with the links drawn), play, step,
-speed, and "fewest options first" to compare with taking the first column. `dlx.ts` is the pure solver, a
+speed, and "fewest options first" to compare with taking the first column. From the room's menu the page takes over the board as filled in (`?puzzle=` and `given=`; wrong digits are
+left out). `dlx.ts` is the pure solver, a
 generator that reports every move; `dlx-view.ts` is the page. The game itself does not use it.
 
 ## Code

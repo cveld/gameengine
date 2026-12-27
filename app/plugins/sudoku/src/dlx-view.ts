@@ -3,7 +3,7 @@
 import { html, type PropertyValues } from "lit";
 import { customElement, query, state } from "lit/decorators.js";
 import { PageElement } from "@/engine/element";
-import { Dlx, GRIDS, smallPuzzle, type Step } from "./dlx";
+import { Dlx, GRIDS, readPuzzle, smallPuzzle, type Step } from "./dlx";
 import { generatePuzzle } from "./sudoku.logic";
 import "./dlx.css";
 
@@ -25,6 +25,8 @@ export class DancingLinks extends PageElement {
   @query("canvas") private canvas?: HTMLCanvasElement;
 
   private givens: number[] = [];
+  /** Of a puzzle taken over from the game: the digits the players filled in (shown apart from the givens). */
+  private entered = new Set<number>();
   matrix!: Dlx;
   private run!: Generator<Step, boolean>;
   private last?: Step;
@@ -41,7 +43,19 @@ export class DancingLinks extends PageElement {
     window.addEventListener("resize", this.resize);
     this.track(() => window.removeEventListener("resize", this.resize));
     this.track(() => cancelAnimationFrame(this.raf));
-    this.newPuzzle();
+    this.takeOver();
+  }
+
+  /** The puzzle of the game, when the address carries one; otherwise a new one. */
+  private takeOver(): void {
+    const query = new URLSearchParams(location.search);
+    const puzzle = readPuzzle(query.get("puzzle"));
+    if (!puzzle) return this.newPuzzle();
+    const given = readPuzzle(query.get("given"));
+    this.size = puzzle.size;
+    this.givens = puzzle.values;
+    this.entered = new Set(puzzle.values.flatMap((v, cell) => (v && given && !given.values[cell] ? [cell] : [])));
+    this.restart();
   }
 
   protected override updated(_changed: PropertyValues): void {
@@ -49,6 +63,7 @@ export class DancingLinks extends PageElement {
   }
 
   private newPuzzle(): void {
+    this.entered.clear();
     this.givens = this.size === 4
       ? smallPuzzle(GRIDS[4], 5)
       : generatePuzzle(Math.floor(Math.random() * 0x100000000), "hard", this.size).givens;
@@ -212,7 +227,7 @@ export class DancingLinks extends PageElement {
     return html`<div class="dlx-grid" id="dlxGrid" style="--n: ${size}">
       ${values.map((v, cell) => {
         const r = Math.floor(cell / size), c = cell % size;
-        return html`<div data-cell=${cell} class="${this.givens[cell] ? "given" : v ? "placed" : ""} ${cell === lit ? (light.bad ? "bad" : "lit") : ""} ${c % boxCols === 0 && c ? "box-left" : ""} ${r % boxRows === 0 && r ? "box-top" : ""}">${v || ""}</div>`;
+        return html`<div data-cell=${cell} class="${this.entered.has(cell) ? "entered" : this.givens[cell] ? "given" : v ? "placed" : ""} ${cell === lit ? (light.bad ? "bad" : "lit") : ""} ${c % boxCols === 0 && c ? "box-left" : ""} ${r % boxRows === 0 && r ? "box-top" : ""}">${v || ""}</div>`;
       })}
     </div>`;
   }
