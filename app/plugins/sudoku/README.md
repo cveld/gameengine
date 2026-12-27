@@ -195,7 +195,8 @@ hints, menu | 3x3 pad | the four input modes; Multi and erase under the pad.
   remove cells (for phones), Shift+arrows to extend. Digits, notes, colors and
   erase then apply to every selected cell; a note or color is removed from all of
   them when every selected cell already has it. One undo step reverts a whole press.
-  Peers and equal digits are highlighted for the last selected cell. A press beside
+  With one cell selected its row, column and box and the equal digits are highlighted; with several only
+  the cells that share a row, column or box with every one of them. A press beside
   the board and the controls (header, empty space) or Escape deselects.
 - **Corner notes** are kept in digit order and placed alternately left/right,
   row by row from the top down, so they never use the middle column

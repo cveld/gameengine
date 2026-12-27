@@ -253,6 +253,25 @@ test("sudoku: a digit pressed without a selection lights up every cell with that
   await p.context().close();
 });
 
+test("sudoku: with several cells selected only the cells that see all of them light up", { skip }, async () => {
+  const p = await page({ viewport: { width: 1100, height: 900 } });
+  await p.goto(`${site.origin}/sudoku?room=PEER`);
+  await p.fill("#sudokuName", "Ann");
+  await p.click("#sudokuJoin");
+  await enterRoom(p);
+  const lit = async () => (await p.locator(".sdk-cell.peer").evaluateAll(cells => cells.map(c => Number(c.dataset.cell)))).sort((a, b) => a - b);
+  await p.click('[data-cell="0"]');
+  assert.equal((await lit()).length, 20);
+  // Two cells of one row and box: the rest of the row and of the box.
+  await p.click('[data-cell="1"]', { modifiers: ["Control"] });
+  assert.deepEqual(await lit(), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 18, 19, 20]);
+  assert.equal(await p.locator(".sdk-cell.same:not(.selected)").count(), 0);
+  // A third one further along the row: only the row is common to all.
+  await p.click('[data-cell="5"]', { modifiers: ["Control"] });
+  assert.deepEqual(await lit(), [2, 3, 4, 6, 7, 8]);
+  await p.context().close();
+});
+
 // Everything below uses a single player. The grid, the solution and the board
 // state are read from the component, like a cheater would.
 const setup = async (viewport, room, name = "Solo", options = {}) => {

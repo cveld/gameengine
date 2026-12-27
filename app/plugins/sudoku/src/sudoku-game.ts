@@ -1151,7 +1151,9 @@ export class SudokuGame extends PageElement {
     const value = round.value(cell);
     const owner = round.claimedBy(cell);
     const primary = this.selected;
-    const selectedValue = primary >= 0 ? round.value(primary) : 0;
+    // With several cells selected only what belongs to all of them lights up, and no equal digits.
+    const several = this.selection.length > 1;
+    const selectedValue = primary >= 0 && !several ? round.value(primary) : 0;
     const geo = round.geo;
     const row = geo.rowOf(cell), col = geo.colOf(cell);
     const others = [...this.sudoku.cursors].filter(([id, at]) => at === cell && id !== this.sudoku.clientId);
@@ -1160,7 +1162,7 @@ export class SudokuGame extends PageElement {
     const classes = [
       "sdk-cell",
       round.isGiven(cell) ? "given" : owner ? "claimed" : "empty",
-      this.selection.includes(cell) ? "selected" : primary >= 0 && geo.sees(cell, primary) ? "peer" : "",
+      this.selection.includes(cell) ? "selected" : primary >= 0 && this.selection.every(c => geo.sees(cell, c)) ? "peer" : "",
       value && (value === selectedValue || value === this.lit) ? "same" : "",
       col === geo.size - 1 ? "last-col" : col % geo.boxCols === geo.boxCols - 1 ? "box-right" : "",
       row === geo.size - 1 ? "last-row" : row % geo.boxRows === geo.boxRows - 1 ? "box-bottom" : "",
