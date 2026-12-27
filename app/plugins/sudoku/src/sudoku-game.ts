@@ -1444,6 +1444,7 @@ export class SudokuGame extends PageElement {
         <button type="button" class="sdk-btn sdk-erase" id="sudokuErase" aria-label="Erase" title="Erase (Delete)" @click=${() => this.erase()}><i class="bi bi-backspace"></i></button>
         <button type="button" class="sdk-btn sdk-multi ${this.multi ? "active" : ""}" id="sudokuMulti" aria-label="Multi: select several cells" aria-pressed=${this.multi} title="Select several cells: tap to add or remove (or drag, or Ctrl/Shift-click)"
                 @click=${() => (this.multi = !this.multi)}><i class="bi bi-ui-checks-grid"></i> <small>Multi</small></button>
+        ${this.backButton(true)}
         ${MODES.map(mode => html`
           <button type="button" class="sdk-btn sdk-mode ${this.entryMode === mode ? "active" : ""}" data-mode=${mode} aria-label=${MODE_LABEL[mode]} aria-pressed=${this.entryMode === mode}
                   title=${MODE_LABEL[mode]} @click=${() => (this.entryMode = mode)}>${this.modeIcon(mode)}</button>`)}
@@ -1923,14 +1924,15 @@ export class SudokuGame extends PageElement {
   }
 
   /** The back button of the header: one screen up. */
-  private backButton() {
+  /** In the header, or among the controls below the board (there only the icon). */
+  private backButton(below = false) {
     const view = this.onWhichScreen();
     let label: string, icon: string, go: () => void;
     if (view === "puzzle") [label, icon, go] = ["Puzzles", "bi-grid-3x3-gap", () => this.pickPuzzle()];
     else if (view === "overview") [label, icon, go] = this.joined ? ["Room", "bi-chevron-left", () => this.closeRace()] : ["Lobby", "bi-chevron-left", () => this.closeRace()];
     else if (view === "board") [label, icon, go] = ["Room", "bi-chevron-left", () => this.showRoomHome()];
     else return nothing;
-    return html`<button type="button" class="sdk-back" id="sudokuBack" data-to=${view === "puzzle" ? "overview" : view === "board" || this.joined ? "room" : "lobby"} aria-label=${`Back to ${label}`} title=${`Back to ${label}`} @click=${go}><i class="bi ${icon}"></i><span class="sdk-back-label"> ${label}</span></button>`;
+    return html`<button type="button" class="sdk-back ${below ? "sdk-btn" : ""}" id="sudokuBack" data-to=${view === "puzzle" ? "overview" : view === "board" || this.joined ? "room" : "lobby"} aria-label=${`Back to ${label}`} title=${`Back to ${label}`} @click=${go}><i class="bi ${icon}"></i><span class="sdk-back-label"> ${label}</span></button>`;
   }
 
   /** The start page of a room: play together on the shared board, or race the clock. */
@@ -1973,10 +1975,12 @@ export class SudokuGame extends PageElement {
     const status = this.sudoku.status;
     const waiting = !racing && !home && (status === "waiting" || status === "countdown");
     const online = [...this.roomGame.players.keys()].filter(id => this.roomGame.isOnline(id)).length;
+    // With the controls on the screen the back button is one of them.
+    const controls = !home && !overview && !waiting && !!round && !!spec && !this.newGameOpen && status !== "finished";
     return html`
       <div class="sdk-app" @pointerdown=${this.onBackgroundDown}>
         <header class="sdk-head">
-          ${this.backButton()}
+          ${controls ? nothing : this.backButton()}
           <h1>Sudoku</h1>
           ${racing
             ? html`<span class="sdk-room" id="sudokuRaceChip" title="Race the clock">Race${this.raceGame.puzzle && !overview ? html` · ${sizeLabel(this.raceGame.puzzle.size)} ${titleCase(this.raceGame.puzzle.difficulty)} #${this.raceGame.puzzle.number}` : nothing}</span>`

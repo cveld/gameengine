@@ -174,7 +174,7 @@ Whoever starts a puzzle picks the **rules** (the mode travels with the puzzle):
 
 One fixed screen, no page scroll, on phones and desktops (`100dvh`, the board
 takes what is left, container units for the digit sizes). Layout: undo, redo,
-hints, menu | 3x3 pad | the four input modes; erase and Multi under the pad.
+hints, menu | 3x3 pad | the four input modes; erase, Multi and back under the pad.
 
 - **Digit**, **Corner notes**, **Centre notes**, **Colour**. Notes and colors are
   private to the player.
