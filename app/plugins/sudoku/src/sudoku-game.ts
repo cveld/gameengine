@@ -685,7 +685,7 @@ export class SudokuGame extends PageElement {
 
   /** A press beside the board and the controls (header, empty space) deselects. */
   private onBackgroundDown = (event: PointerEvent) => {
-    if (!this.selection.length || (event.target as Element).closest("[data-cell], .sdk-controls, .sdk-multi, .sdk-solved, dialog")) return;
+    if (!this.selection.length || (event.target as Element).closest("[data-cell], .sdk-controls, .sdk-solved, dialog")) return;
     this.clearSelection();
   };
 
@@ -1429,6 +1429,8 @@ export class SudokuGame extends PageElement {
             : this.keyView(d, counts[d], round))}
         </div>
         <button type="button" class="sdk-btn sdk-erase" id="sudokuErase" aria-label="Erase" title="Erase (Delete)" @click=${() => this.erase()}><i class="bi bi-backspace"></i></button>
+        <button type="button" class="sdk-btn sdk-multi ${this.multi ? "active" : ""}" id="sudokuMulti" aria-label="Multi: select several cells" aria-pressed=${this.multi} title="Select several cells: tap to add or remove (or drag, or Ctrl/Shift-click)"
+                @click=${() => (this.multi = !this.multi)}><i class="bi bi-ui-checks-grid"></i> <small>Multi</small></button>
         ${MODES.map(mode => html`
           <button type="button" class="sdk-btn sdk-mode ${this.entryMode === mode ? "active" : ""}" data-mode=${mode} aria-label=${MODE_LABEL[mode]} aria-pressed=${this.entryMode === mode}
                   title=${MODE_LABEL[mode]} @click=${() => (this.entryMode = mode)}>${this.modeIcon(mode)}</button>`)}
@@ -1967,8 +1969,6 @@ export class SudokuGame extends PageElement {
             ? html`<span class="sdk-room" id="sudokuRaceChip" title="Race the clock">Race${this.raceGame.puzzle && !overview ? html` · ${sizeLabel(this.raceGame.puzzle.size)} ${titleCase(this.raceGame.puzzle.difficulty)} #${this.raceGame.puzzle.number}` : nothing}</span>`
             : html`<span class="sdk-room" title="Room code">${this.roomCode}</span>`}
           ${!racing && !home && spec && spec.seriesTotal > 1 ? html`<span class="sdk-room" id="sudokuSeries" title="Series"><span class="sdk-wide">Puzzle </span>${spec.seriesIndex}/${spec.seriesTotal}</span>` : nothing}
-          ${!home && !overview && !waiting && (!racing || round) ? html`<button type="button" class="sdk-multi ${this.multi ? "active" : ""}" id="sudokuMulti" aria-pressed=${this.multi} title="Select several cells: tap to add or remove (or drag, or Ctrl/Shift-click)"
-                  @click=${() => (this.multi = !this.multi)}><i class="bi bi-ui-checks-grid"></i> Multi</button>` : nothing}
           ${racing && !this.joined ? nothing : html`<button type="button" class="badge rounded-pill border-0 text-bg-${signalr().connected ? "success" : "warning"}" id="sudokuOnline" aria-haspopup="dialog" title="Who is here"
               @click=${() => this.openPlayers()}>
             ${signalr().connected ? `${online} online` : "Connecting…"}

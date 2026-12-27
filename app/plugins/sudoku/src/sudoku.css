@@ -39,16 +39,6 @@
   font-weight: 700;
   letter-spacing: 0.08em;
 }
-.sdk-multi {
-  padding: 1px 9px;
-  border: 1px solid #ced4da;
-  border-radius: 6px;
-  background: #fff;
-  color: #495057;
-  font-size: 0.8rem;
-  line-height: 1.4;
-}
-.sdk-multi.active { background: #0d6efd; border-color: #0d6efd; color: #fff; }
 .sdk-strip {
   display: flex;
   flex: 1 0 100%;
@@ -269,7 +259,10 @@
 .sdk-redo { grid-area: 2 / 1; }
 .sdk-hints { grid-area: 3 / 1; }
 .sdk-menu-btn { grid-area: 4 / 1; }
-.sdk-erase { grid-area: 4 / 2 / 5 / 5; }
+.sdk-erase { grid-area: 4 / 2 / 5 / 4; }
+.sdk-multi { grid-area: 4 / 4; }
+.sdk-btn.sdk-multi { gap: 4px; min-width: 0; font-size: calc(var(--btn-h) * 0.32); }
+.sdk-btn.sdk-multi.active { background: #0d6efd; border-color: #0d6efd; color: #fff; }
 .sdk-mode[data-mode="digit"] { grid-area: 1 / 5; }
 .sdk-mode[data-mode="corner"] { grid-area: 2 / 5; }
 .sdk-mode[data-mode="centre"] { grid-area: 3 / 5; }

@@ -174,7 +174,7 @@ Whoever starts a puzzle picks the **rules** (the mode travels with the puzzle):
 
 One fixed screen, no page scroll, on phones and desktops (`100dvh`, the board
 takes what is left, container units for the digit sizes). Layout: undo, redo,
-hints, menu | 3x3 pad | the four input modes; erase under the pad.
+hints, menu | 3x3 pad | the four input modes; erase and Multi under the pad.
 
 - **Digit**, **Corner notes**, **Centre notes**, **Colour**. Notes and colors are
   private to the player.
@@ -189,7 +189,7 @@ hints, menu | 3x3 pad | the four input modes; erase under the pad.
   `paint()` in `sudoku-game.ts`).
 - **The pad keys follow the mode**, as in SudokuPad: a big digit (with how many are left) in digit mode, a small centred digit for centre notes, and a small digit in the key's own corner for corner notes (1 top-left ... 9 bottom-right).
 - **Several cells at once:** drag over cells (mouse or touch; the board uses `touch-action: none`), Ctrl/Shift-click to
-  toggle a cell, the **Multi** switch in the header to make plain taps add and
+  toggle a cell, the **Multi** button next to erase to make plain taps add and
   remove cells (for phones), Shift+arrows to extend. Digits, notes, colors and
   erase then apply to every selected cell; a note or color is removed from all of
   them when every selected cell already has it. One undo step reverts a whole press.
