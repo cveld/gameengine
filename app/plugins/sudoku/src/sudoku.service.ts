@@ -1,7 +1,8 @@
 import { UserType } from "@/engine/messages";
 import { Emitter, newId, Value } from "@/engine/observable";
 import { signalr } from "@/engine/signalr";
-import { Round, supersedes, type Difficulty, type FillResult, type RuleMode, cleanTurn, type Turn } from "./sudoku.logic";
+import { Round, supersedes, SHARED_BY, type Difficulty, type EntryRecord, type FillResult, type RuleMode, cleanTurn, type Turn } from "./sudoku.logic";
+import type { PuzzleLink } from "./sudoku.link";
 import type { SavedSession } from "./sudoku.session";
 import {
   COUNTDOWN_MS, firstSpec, leaderMove, leaderOf, turnOf, mergeResults, nextSpec, recordResult, newGameSpec, firstN, roundFromSpec, totalsFrom,
@@ -353,9 +354,22 @@ export class SudokuService {
   /** Starts a new game in the room we joined, when nobody was there to tell us about one. */
   startHere(setup: Setup): void {
     if (!this.room || this.spec) return;
+    this.begin(firstSpec(setup, randomSeed()));
+  }
+
+  /** Opens a new room with the puzzle of a shared link, with the digits that came along, and returns its code. */
+  openShared(name: string, { spec, filled }: PuzzleLink): string {
+    const code = this.open(name);
+    this.begin(spec, filled);
+    return code;
+  }
+
+  private begin(spec: RoundSpec, filled?: readonly number[]): void {
     this.empty = false;
-    this.adopt(firstSpec(setup, randomSeed()));
-    this.phase = setup.start === "together" ? "waiting" : "playing";
+    this.adopt(spec);
+    // Merged like another player's digits: givens, and wrong digits where they cannot exist, are left out.
+    if (filled) this.round!.merge({ claims: filled.flatMap((digit, cell) => (digit ? [[cell, SHARED_BY, 0, digit] as EntryRecord] : [])), mistakes: [] });
+    this.phase = spec.start === "together" ? "waiting" : "playing";
     this.epoch = 1;
     this.announce();
     this.changed();

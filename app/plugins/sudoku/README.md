@@ -213,6 +213,14 @@ hints, menu | 3x3 pad | the four input modes; Multi and erase under the pad.
 - Keys: 1-9 or 1-6 (Shift: corner note, Alt: centre note), arrows, Space: next mode,
   Delete: erase, Ctrl+Z / Ctrl+Shift+Z.
 
+### Links to a puzzle
+
+The room's menu has **Link to this puzzle**: *Empty* or *With digits* (what everybody filled in; pencil
+notes stay private). The link is `/sudoku?puzzle=9-medium-<seed>[&mode=free][&filled=<a digit per cell>]`
+(`sudoku.link.ts`): the seed derives the puzzle, so a change of the generator changes what old links show.
+Opening it creates a new room with that puzzle as a single, join-anytime game. The digits that came along
+belong to nobody (`SHARED_BY`): gray, and no points.
+
 ### The room clock
 
 The puzzle on the shared board has a clock (the chip with the clock icon in the strip, `#sudokuRoomClock`, and

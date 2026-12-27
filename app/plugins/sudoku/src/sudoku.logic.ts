@@ -304,6 +304,9 @@ export interface Score {
  * In "check" mode only correct digits are ever accepted; wrong ones count as
  * mistakes instead. In "free" mode wrong digits are placed like any other.
  */
+/** Who "filled in" the digits that came along with a shared link: nobody who is playing, so they score no points. */
+export const SHARED_BY = "shared";
+
 export class Round {
   readonly puzzle: Puzzle;
   private entries = new Map<number, Entry>();
@@ -475,7 +478,7 @@ export class Round {
       if (!s) byPlayer.set(clientId, (s = { clientId, correct: 0, mistakes: 0, points: 0 }));
       return s;
     };
-    for (const [cell, e] of this.entries) if (e.digit && e.digit === this.puzzle.solution[cell]) entry(e.by).correct++;
+    for (const [cell, e] of this.entries) if (e.by !== SHARED_BY && e.digit && e.digit === this.puzzle.solution[cell]) entry(e.by).correct++;
     for (const [by, count] of this.mistakes) entry(by).mistakes = count;
     for (const s of byPlayer.values()) s.points = Math.max(0, s.correct * POINTS_CORRECT - s.mistakes * POINTS_MISTAKE);
     return [...byPlayer.values()];

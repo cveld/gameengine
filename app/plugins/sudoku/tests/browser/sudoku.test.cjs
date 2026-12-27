@@ -90,6 +90,57 @@ test("sudoku: players share a puzzle, claim cells, lose points on mistakes and l
   for (const p of [a, b, c, other]) await p.context().close();
 });
 
+test("sudoku: a link to a puzzle opens it elsewhere, without or with the digits filled in", { skip }, async () => {
+  const a = await page({ viewport: { width: 390, height: 800 } });
+  await a.goto(`${site.origin}/sudoku?room=LINK`);
+  await a.fill("#sudokuName", "Ann");
+  await a.click("#sudokuJoin");
+  await enterRoom(a);
+  const board = p => p.evaluate(() => document.querySelector("sudoku-game").sudoku.round.values().join(""));
+  const givens = await board(a);
+  // Without a share sheet the link goes to the clipboard; here we catch it.
+  const link = async id => {
+    await a.evaluate(() => {
+      navigator.share = async data => { window.sharedUrl = data.url; };
+    });
+    await a.click(`#${id}`);
+    return a.evaluate(() => window.sharedUrl);
+  };
+  await a.click("#sudokuMenu");
+  assert.ok(await a.isDisabled("#sudokuShareFilled"), "nothing filled in yet");
+  const empty = await link("sudokuSharePuzzle");
+  await a.keyboard.press("Escape");
+  const cell = givens.indexOf("0");
+  await a.evaluate(c => {
+    const game = document.querySelector("sudoku-game");
+    game.sudoku.fill(c, game.sudoku.round.puzzle.solution[c]);
+  }, cell);
+  const filled = await board(a);
+  await a.click("#sudokuMenu");
+  const full = await link("sudokuShareFilled");
+  assert.match(empty, /\/sudoku\?puzzle=9-[a-z]+-[0-9a-z]+$/);
+  assert.ok(full.startsWith(`${empty}&filled=`), full);
+
+  // Somebody without a name yet is asked for one first.
+  const b = await page({ viewport: { width: 390, height: 800 } });
+  await b.goto(empty);
+  await b.fill("#sudokuName", "Bob");
+  await b.click("#sudokuLinkedOpen");
+  await b.waitForSelector(".sdk-board");
+  assert.equal(await board(b), givens);
+  assert.match(b.url(), /\/sudoku\?room=[A-Z0-9]{4}$/);
+
+  // With a name it opens at once, also while in another room.
+  await b.goto(full);
+  await b.waitForSelector(`.sdk-board [data-cell="${cell}"].claimed`);
+  assert.equal(await board(b), filled);
+  assert.equal(await b.textContent('[data-player="Bob"] .sdk-points'), "0", "no points for digits that came along");
+  await b.reload();
+  await b.waitForSelector(".sdk-board");
+  assert.equal(await board(b), filled, "kept after a reload");
+  for (const p of [a, b]) await p.context().close();
+});
+
 test("sudoku: the room clock stands still while the app is out of sight or closed", { skip }, async () => {
   const a = await page({ viewport: { width: 1100, height: 900 } });
   await a.goto(`${site.origin}/sudoku?room=IDLE`);
