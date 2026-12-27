@@ -144,6 +144,8 @@ export class SudokuGame extends PageElement {
   @state() private seriesTotal: SeriesLength = 1;
   /** Set up a game of turns: it starts together, is one puzzle with instant check. */
   @state() private turns = false;
+  /** The digit highlighted on the board while no cell is selected (0: none). */
+  @state() private lit = 0;
   @state() private opening = false;
   @state() private hints: Hints = { wrong: false, notes: false, clean: true, ...readJson<Partial<Hints>>(HINTS_KEY, {}) };
   @state() private menuOpen = false;
@@ -186,7 +188,10 @@ export class SudokuGame extends PageElement {
     this.track(game.roundChanged.on(() => {
       (mine ? this.raceMarks : this.roomMarks).clear();
       (mine ? this.raceUndo : this.roomUndo).clear();
-      if (active()) this.selection = [];
+      if (active()) {
+        this.selection = [];
+        this.lit = 0;
+      }
       if (mine) return;
       this.newGameOpen = false;
       const round = game.round;
@@ -602,7 +607,12 @@ export class SudokuGame extends PageElement {
 
   private press(digit: number, mode: InputMode = this.entryMode) {
     const round = this.sudoku.round;
-    if (!round || !this.selection.length) return;
+    if (!round) return;
+    // Nothing selected: show where this digit is (again to stop).
+    if (!this.selection.length) {
+      if (mode !== "colour") this.lit = this.lit === digit ? 0 : digit;
+      return;
+    }
     if (mode === "digit") {
       this.record(this.targets(c => !round.isLocked(c)).flatMap(c => {
         const action = this.placeDigit(c, digit);
@@ -649,6 +659,7 @@ export class SudokuGame extends PageElement {
 
   /** Selects a cell: replaces the selection, adds to it, or toggles the cell in it. */
   private select(cell: number, how: "replace" | "add" | "toggle" = "replace") {
+    this.lit = 0;
     if (how === "replace") this.selection = [cell];
     else if (how === "toggle" && this.selection.includes(cell)) this.selection = this.selection.filter(c => c !== cell);
     else this.selection = [...this.selection.filter(c => c !== cell), cell];
@@ -685,12 +696,13 @@ export class SudokuGame extends PageElement {
 
   /** A press beside the board and the controls (header, empty space) deselects. */
   private onBackgroundDown = (event: PointerEvent) => {
-    if (!this.selection.length || (event.target as Element).closest("[data-cell], .sdk-controls, .sdk-solved, dialog")) return;
+    if (!this.selection.length && !this.lit || (event.target as Element).closest("[data-cell], .sdk-controls, .sdk-solved, dialog")) return;
     this.clearSelection();
   };
 
   private clearSelection() {
     this.selection = [];
+    this.lit = 0;
     this.sudoku.selectCell(-1);
   }
 
@@ -1144,7 +1156,7 @@ export class SudokuGame extends PageElement {
       "sdk-cell",
       round.isGiven(cell) ? "given" : owner ? "claimed" : "empty",
       this.selection.includes(cell) ? "selected" : primary >= 0 && geo.sees(cell, primary) ? "peer" : "",
-      value && value === selectedValue ? "same" : "",
+      value && (value === selectedValue || value === this.lit) ? "same" : "",
       col === geo.size - 1 ? "last-col" : col % geo.boxCols === geo.boxCols - 1 ? "box-right" : "",
       row === geo.size - 1 ? "last-row" : row % geo.boxRows === geo.boxRows - 1 ? "box-bottom" : "",
       wrong ? "wrong" : "",
@@ -1402,7 +1414,8 @@ export class SudokuGame extends PageElement {
     const mode = this.entryMode;
     const col = (d - 1) % 3, rows = Math.ceil(round.size / 3), row = Math.floor((d - 1) / 3);
     const place = row === 0 ? 0 : row === rows - 1 ? 2 : 1;
-    return html`<button type="button" class="sdk-btn sdk-key" data-digit=${d} data-style=${mode} ?disabled=${mode === "digit" && round.mode === "check" && placed >= round.size}
+    return html`<button type="button" class="sdk-btn sdk-key" data-digit=${d} data-style=${mode} ?disabled=${mode === "digit" && round.mode === "check" && placed >= round.size && this.selection.length > 0}
+            aria-pressed=${!this.selection.length && this.lit === d}
             @click=${() => this.press(d)}>${mode === "corner"
               ? html`<span class="kl c${col} r${place}">${d}</span>`
               : mode === "centre" ? html`<span class="kl">${d}</span>` : html`${d}<small>${Math.max(0, round.size - placed)}</small>`}</button>`;

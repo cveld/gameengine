@@ -234,6 +234,25 @@ test("sudoku: the first digit can be found together before the clock and the tur
   for (const p of [a, b]) await p.context().close();
 });
 
+test("sudoku: a digit pressed without a selection lights up every cell with that digit", { skip }, async () => {
+  const p = await page({ viewport: { width: 390, height: 800 } });
+  await p.goto(`${site.origin}/sudoku?room=LITD`);
+  await p.fill("#sudokuName", "Ann");
+  await p.click("#sudokuJoin");
+  await enterRoom(p);
+  const count = digit => p.evaluate(d => {
+    const round = document.querySelector("sudoku-game").sudoku.round;
+    return round.values().filter(v => v === d).length;
+  }, digit);
+  await p.click('.sdk-pad [data-digit="5"]');
+  assert.equal(await p.locator(".sdk-cell.same").count(), await count(5));
+  await p.click('.sdk-pad [data-digit="3"]');
+  assert.equal(await p.locator(".sdk-cell.same").count(), await count(3), "the other digit takes over");
+  await p.click('.sdk-pad [data-digit="3"]');
+  assert.equal(await p.locator(".sdk-cell.same").count(), 0, "again to stop");
+  await p.context().close();
+});
+
 // Everything below uses a single player. The grid, the solution and the board
 // state are read from the component, like a cheater would.
 const setup = async (viewport, room, name = "Solo", options = {}) => {

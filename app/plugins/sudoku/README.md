@@ -188,6 +188,8 @@ hints, menu | 3x3 pad | the four input modes; erase and Multi under the pad.
   at 60/240 degrees, 3 at 0/120/240, 9 at 240 + 40k (measured on SudokuPad;
   `paint()` in `sudoku-game.ts`).
 - **The pad keys follow the mode**, as in SudokuPad: a big digit (with how many are left) in digit mode, a small centred digit for centre notes, and a small digit in the key's own corner for corner notes (1 top-left ... 9 bottom-right).
+- **Find a digit:** with no cell selected a digit key highlights every cell with that digit; press it again
+  (or beside the board) to stop.
 - **Several cells at once:** drag over cells (mouse or touch; the board uses `touch-action: none`), Ctrl/Shift-click to
   toggle a cell, the **Multi** button next to erase to make plain taps add and
   remove cells (for phones), Shift+arrows to extend. Digits, notes, colors and

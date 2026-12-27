@@ -263,6 +263,7 @@
 .sdk-multi { grid-area: 4 / 4; }
 .sdk-btn.sdk-multi { gap: 4px; min-width: 0; font-size: calc(var(--btn-h) * 0.32); }
 .sdk-btn.sdk-multi.active { background: #0d6efd; border-color: #0d6efd; color: #fff; }
+.sdk-key[aria-pressed="true"] { background: #cfe2ff; border-color: #0d6efd; }
 .sdk-mode[data-mode="digit"] { grid-area: 1 / 5; }
 .sdk-mode[data-mode="corner"] { grid-area: 2 / 5; }
 .sdk-mode[data-mode="centre"] { grid-area: 3 / 5; }
