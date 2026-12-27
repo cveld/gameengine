@@ -23,6 +23,15 @@ test("dancing links: step through the search, play it to the end, on every grid"
   if (process.env.DLX_SHOT) await p.screenshot({ path: process.env.DLX_SHOT });
   await p.setViewportSize({ width: 360, height: 700 });
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 360), "no sideways scroll on a phone");
+  // Rows and columns stay equal, also a row without any digit.
+  for (const size of [4, 6, 9]) {
+    await p.click(`#dlxSize${size}`);
+    const boxes = await p.locator("#dlxGrid > div").evaluateAll(cells => cells.map(c => c.getBoundingClientRect()).map(r => [r.width, r.height]));
+    for (const side of [0, 1]) {
+      const all = boxes.map(b => b[side]);
+      assert.ok(Math.max(...all) - Math.min(...all) < 1.5, `${size}x${size}: equal cells`);
+    }
+  }
   await p.context().close();
 });
 

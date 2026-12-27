@@ -5,7 +5,7 @@
 .dlx-message { min-height: 3em; margin: 8px 0; font-weight: 500; }
 .dlx-stage { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
 .dlx-left { flex: 0 1 320px; margin: 0 auto; }
-.dlx-grid { display: grid; grid-template-columns: repeat(var(--n), 1fr); width: min(320px, 90vw); aspect-ratio: 1; border: 2px solid #212529; }
+.dlx-grid { display: grid; grid-template: repeat(var(--n), minmax(0, 1fr)) / repeat(var(--n), minmax(0, 1fr)); width: min(320px, 90vw); aspect-ratio: 1; border: 2px solid #212529; }
 .dlx-grid div { display: grid; place-items: center; min-width: 0; border: 0.5px solid #adb5bd; font-size: calc(180px / var(--n)); line-height: 1; }
 .dlx-grid div.box-left { border-left: 2px solid #212529; }
 .dlx-grid div.box-top { border-top: 2px solid #212529; }
