@@ -11,6 +11,10 @@
     {
       "route": "/sudoku",
       "html": "pages/index.html"
+    },
+    {
+      "route": "/sudoku/dancing-links",
+      "html": "pages/dancing-links.html"
     }
   ]
 }

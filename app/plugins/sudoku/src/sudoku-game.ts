@@ -1324,6 +1324,8 @@ export class SudokuGame extends PageElement {
             <button class="btn btn-outline-primary w-100" id="sudokuRaceOpen" ?disabled=${!named} @click=${() => this.openRace(true)}>Pick a puzzle…</button>
           </div>
         </div>
+
+        <a class="btn btn-link w-100 mt-2" id="sudokuDancing" href="/sudoku/dancing-links"><i class="bi bi-diagram-3"></i> Watch a computer solve one with Dancing Links</a>
       </div>`;
   }
 

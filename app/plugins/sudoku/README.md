@@ -248,6 +248,13 @@ rejoins the same room on the same puzzle (or the waiting room). "Leave room" in
 the menu forgets it; so does 24 hours without play. Other players' newer state
 replaces a stale local one when they answer the join.
 
+## Dancing Links
+
+`/sudoku/dancing-links` (linked at the bottom of the lobby) shows Knuth's Algorithm X with dancing links
+solving a puzzle: the grid, the exact cover matrix on a canvas (on 4x4 with the links drawn), play, step,
+speed, and "fewest options first" to compare with taking the first column. `dlx.ts` is the pure solver, a
+generator that reports every move; `dlx-view.ts` is the page. The game itself does not use it.
+
 ## Code
 
 | File | Contents |
