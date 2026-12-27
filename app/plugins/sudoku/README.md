@@ -217,8 +217,15 @@ hints, menu | 3x3 pad | the four input modes; Multi and erase under the pad.
 
 The puzzle on the shared board has a clock (the chip with the clock icon in the strip, `#sudokuRoomClock`, and
 "solved in m:ss" in the banner). It starts when the puzzle can be played (for a game that starts together:
-when the countdown ends; for the next puzzle of a series: when it appears) and stops once it is solved. It
-does not pause: the others go on playing. Nothing about it is stored on a server and no clock time travels:
+when the countdown ends; for the next puzzle of a series: when it appears) and stops once it is solved.
+
+**It stands still while the app is out of sight** (another tab or app, the page closed, or the room left).
+Every browser stops its own clock, and the turn timer of its player in a game of turns (`stopClocks`/`startClocks`;
+`idleAt` in the saved session). Back again, it takes over the longer time of those who played on, so the time
+only stands still for the room when nobody is looking. The turn timer the others see keeps running while its
+player is away; the time that counts is the one measured by that player's browser.
+
+Nothing about it is stored on a server and no clock time travels:
 a `sudoku.sync` carries `playedMs` (how long the puzzle has been going, or took), and a client that hears a
 longer time moves its start back, so everybody ends up within a second or two of each other whatever their
 own clocks say (`playedMs`, `shareClock` in `sudoku.service.ts`). The start and the end are part of the saved

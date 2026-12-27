@@ -90,6 +90,42 @@ test("sudoku: players share a puzzle, claim cells, lose points on mistakes and l
   for (const p of [a, b, c, other]) await p.context().close();
 });
 
+test("sudoku: the room clock stands still while the app is out of sight or closed", { skip }, async () => {
+  const a = await page({ viewport: { width: 1100, height: 900 } });
+  await a.goto(`${site.origin}/sudoku?room=IDLE`);
+  await a.fill("#sudokuName", "Ann");
+  await a.click("#sudokuJoin");
+  await enterRoom(a);
+  const played = () => a.evaluate(() => document.querySelector("sudoku-game").sudoku.playedMs());
+  const show = visibility => a.evaluate(v => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => v });
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => v === "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, visibility);
+  await a.waitForTimeout(1200);
+
+  await show("hidden");
+  const stopped = await played();
+  await a.waitForTimeout(2500);
+  assert.equal(await played(), stopped, "stands still while hidden");
+  await show("visible");
+  assert.ok(await played() < stopped + 1000, "the time away does not count");
+  await a.waitForTimeout(1200);
+  assert.ok(await played() >= stopped + 1000, "and goes on");
+
+  // Closing the page (here: going elsewhere) and coming back much later.
+  const before = await played();
+  await a.goto("about:blank");
+  await a.waitForTimeout(3000);
+  await a.goto(`${site.origin}/sudoku?room=IDLE`);
+  await a.waitForSelector("#sudokuTogether, #sudokuRoomClock");
+  if (await a.$("#sudokuTogether")) await a.click("#sudokuTogether");
+  await a.waitForSelector("#sudokuRoomClock");
+  const after = await played();
+  assert.ok(after >= before && after < before + 2500, `the time it was closed does not count (${before} / ${after})`);
+  await a.context().close();
+});
+
 test("sudoku: the room has one clock for the puzzle, the same for late joiners and after a reload, and it stops when the puzzle is solved", { skip }, async () => {
   const join = async (p, name) => {
     await p.goto(`${site.origin}/sudoku?room=CLKR`);

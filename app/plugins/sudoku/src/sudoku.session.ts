@@ -37,6 +37,8 @@ export interface SavedSession {
   finishedAt?: number;
   /** A game of turns: the turn going on and when it began, so that a reload does not restart it. */
   turn?: { key: string; since: number };
+  /** Since when the app was out of sight (or the room left): the clocks stood still from then on. */
+  idleAt?: number;
   marks?: SavedMarks;
   savedAt: number;
 }
@@ -78,6 +80,7 @@ export function loadSession(now = Date.now()): SavedSession | undefined {
     results: resultsToWire(cleanResults(s.results)), scoresFrom: cleanScoresFrom(s.scoresFrom), marks: cleanMarks(s.marks), savedAt: s.savedAt,
     ...(isInt(s.startedAt) && s.startedAt > 0 && s.startedAt <= now ? { startedAt: s.startedAt } : {}),
     ...(isInt(s.finishedAt) && s.finishedAt > 0 && s.finishedAt <= now ? { finishedAt: s.finishedAt } : {}),
+    ...(isInt(s.idleAt) && s.idleAt > 0 && s.idleAt <= now ? { idleAt: s.idleAt } : {}),
     ...(s.turn && typeof s.turn.key === "string" && s.turn.key.length <= 128 && isInt(s.turn.since) && s.turn.since > 0 && s.turn.since <= now ? { turn: { key: s.turn.key, since: s.turn.since } } : {})
   };
 }

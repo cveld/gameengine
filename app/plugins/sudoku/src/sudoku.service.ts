@@ -100,6 +100,8 @@ export class SudokuService {
   /** When the puzzle on the board began to be played (on our own clock), and when it was solved. */
   private playStart?: number;
   private playEnd?: number;
+  /** Since when the app has been out of sight: the clocks stand still at that moment. */
+  private idleSince?: number;
   /** The turn going on (a key of puzzle, turn number and player) and when we saw it begin, on our own clock. */
   private turn?: { key: string; since: number };
   /** The turn of the saved session: taken up again when the game still is at it. */
@@ -158,7 +160,11 @@ export class SudokuService {
       if (c.connected && this.room) this.hello();
     });
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && this.room) this.hello();
+      if (document.visibilityState !== "visible") this.stopClocks();
+      else {
+        this.startClocks();
+        if (this.room) this.hello();
+      }
     });
     window.addEventListener("pagehide", () => this.leave());
   }
@@ -200,10 +206,35 @@ export class SudokuService {
    * The time spent on the puzzle of the board: it runs from the moment the puzzle is playable (for a game that
    * starts together: when the countdown ends) and stops when the puzzle is solved. Players share it by telling
    * each other how long the puzzle has been going (see `SyncPayload.playedMs`), so clocks that differ do not matter.
+   * It stands still while the app is out of sight; back again, we take over the time of those who played on.
    */
   playedMs(): number {
     if (this.playStart === undefined || this.phase !== "playing" || !this.round || this.opening) return 0;
-    return Math.max(0, (this.playEnd ?? Date.now()) - this.playStart);
+    return Math.max(0, (this.playEnd ?? this.clockNow()) - this.playStart);
+  }
+
+  /** The time our clocks are at: now, or the moment the app went out of sight. */
+  private clockNow(): number {
+    return this.idleSince ?? Date.now();
+  }
+
+  /** Stops the clocks: the app went out of sight, or we leave the room. */
+  private stopClocks(): void {
+    if (!this.room || this.idleSince !== undefined) return;
+    this.idleSince = Date.now();
+    this.changed(); // the session is saved with the moment the clocks stopped
+  }
+
+  /** Lets the clocks go on from where they were. */
+  private startClocks(): void {
+    if (this.idleSince === undefined) return;
+    const idle = Math.max(0, Date.now() - this.idleSince);
+    this.idleSince = undefined;
+    if (this.playStart !== undefined) this.playStart += idle;
+    if (this.playEnd !== undefined) this.playEnd += idle;
+    if (this.turn) this.turn = { ...this.turn, since: this.turn.since + idle };
+    if (this.savedTurn) this.savedTurn = { ...this.savedTurn, since: this.savedTurn.since + idle };
+    this.changed();
   }
 
   /** The first digit of this puzzle is still to be found, by everybody together: no turns and no clock yet. */
@@ -220,7 +251,7 @@ export class SudokuService {
 
   /** How long the turn going on has taken. */
   turnMs(): number {
-    return this.turn ? Math.max(0, Date.now() - this.turn.since) : 0;
+    return this.turn ? Math.max(0, this.clockNow() - this.turn.since) : 0;
   }
 
   /** A new turn starts to count the moment we see it. */
@@ -232,7 +263,7 @@ export class SudokuService {
     }
     const key = `${round.key}:${round.turnCount()}:${player}`;
     if (this.turn?.key === key) return;
-    this.turn = { key, since: this.savedTurn?.key === key ? this.savedTurn.since : Date.now() };
+    this.turn = { key, since: this.savedTurn?.key === key ? this.savedTurn.since : this.clockNow() };
   }
 
   /** Total points per player over the series so far (the current puzzle included). */
@@ -286,6 +317,7 @@ export class SudokuService {
     this.playEnd = undefined;
     this.turn = undefined;
     this.savedTurn = undefined;
+    this.idleSince = undefined;
     this.players.clear();
     this.lastSeen.clear();
     this.online.clear();
@@ -302,12 +334,16 @@ export class SudokuService {
       if (restore.startedAt !== undefined) this.playStart = restore.startedAt;
       if (restore.finishedAt !== undefined) this.playEnd = restore.finishedAt;
       this.savedTurn = restore.turn;
+      this.idleSince = restore.idleAt;
       mergeResults(this.results, cleanResults(restore.results));
     } else if (create) {
       this.adopt(firstSpec(create, randomSeed()));
       this.phase = create.start === "together" ? "waiting" : "playing";
       this.epoch = 1;
     }
+    // The time we were away does not count; a page that opens out of sight waits until it is looked at.
+    if (document.visibilityState === "visible") this.startClocks();
+    else this.idleSince ??= Date.now();
     this.hello();
     this.timer = window.setInterval(() => this.tick(), 500);
     this.changed();
@@ -345,6 +381,7 @@ export class SudokuService {
   leave(): void {
     window.clearInterval(this.timer);
     if (!this.room) return;
+    this.stopClocks();
     this.send(SudokuOps.leave, { clientId: this.clientId });
     // Nobody else here: the game disappears from the lobby right away.
     if (this.members.length <= 1) this.sendLobby(LobbyOps.closed, { code: this.room });
@@ -432,7 +469,7 @@ export class SudokuService {
     const result = round.applyFill(cell, digit, this.clientId, ts, turn);
     if (result === "ignored") return undefined;
     this.send(SudokuOps.fill, { n: round.n, seed: round.seed, clientId: this.clientId, cell, digit, ts, ...turn } satisfies FillPayload);
-    if (opening) this.playStart = Date.now();
+    if (opening) this.playStart = this.clockNow();
     this.feedback.emit({ cell, ok: result !== "wrong", mine: true });
     this.changed();
     return result;
@@ -446,7 +483,8 @@ export class SudokuService {
       room: this.room, name: this.name, clientId: this.clientId, joinedAt: this.joinedAt,
       round: this.spec, snapshot: round.snapshot(), players: [...this.players.values()],
       phase: this.phase, epoch: this.epoch, ready: this.ready, results: resultsToWire(this.results), scoresFrom: this.scoresFrom,
-      ...(this.turn ? { turn: this.turn } : {}), ...(this.playStart !== undefined ? { startedAt: this.playStart } : {}), ...(this.playEnd !== undefined ? { finishedAt: this.playEnd } : {})
+      ...(this.turn ? { turn: this.turn } : {}), ...(this.playStart !== undefined ? { startedAt: this.playStart } : {}), ...(this.playEnd !== undefined ? { finishedAt: this.playEnd } : {}),
+      ...(this.idleSince !== undefined ? { idleAt: this.idleSince } : {})
     };
   }
 
@@ -573,7 +611,7 @@ export class SudokuService {
     this.raiseScoresFrom(cleanScoresFrom(payload.scoresFrom));
     const phase = cleanPhase(payload.phase, payload.epoch);
     if (phase) this.applyPhase(phase.phase, phase.epoch);
-    if (opening && !this.opening) this.playStart = Date.now();
+    if (opening && !this.opening) this.playStart = this.clockNow();
     this.shareClock(spec, payload.playedMs);
     this.changed();
   }
@@ -581,9 +619,10 @@ export class SudokuService {
   /** Takes over how long the others have been on the puzzle when that is more than we think: the earliest start counts. */
   private shareClock(spec: RoundSpec, playedMs: unknown) {
     const round = this.round;
-    if (!round || round.n !== spec.n || round.seed !== spec.seed || this.phase !== "playing" || this.playEnd !== undefined) return;
+    if (!round || round.n !== spec.n || round.seed !== spec.seed || this.phase !== "playing") return;
     if (!isInt(playedMs) || playedMs <= 0 || playedMs > 24 * 60 * 60 * 1000) return;
-    const start = Date.now() - playedMs;
+    // Also after the last digit: we may have been away while the others finished.
+    const start = (this.playEnd ?? this.clockNow()) - playedMs;
     if (this.playStart === undefined || start < this.playStart) this.playStart = start;
   }
 
@@ -598,7 +637,7 @@ export class SudokuService {
     const opening = this.opening;
     const result = this.round.applyFill(payload.cell, payload.digit, payload.clientId, payload.ts, cleanTurn(payload.ms, payload.seq));
     if (result === "ignored") return;
-    if (opening && !this.opening) this.playStart = Date.now();
+    if (opening && !this.opening) this.playStart = this.clockNow();
     this.feedback.emit({ cell: payload.cell, ok: result !== "wrong", mine: false });
     this.changed();
   }
@@ -609,7 +648,7 @@ export class SudokuService {
     if (this.round && !supersedes(spec, this.round)) return false;
     this.spec = spec;
     this.empty = false;
-    this.playStart = Date.now();
+    this.playStart = this.clockNow();
     this.playEnd = undefined;
     this.round = roundFromSpec(spec);
     this.cursors.clear();
@@ -644,7 +683,7 @@ export class SudokuService {
     this.phase = phase;
     // The puzzle starts to count when the game is on (after the countdown of a game that starts together).
     if (phase === "playing" && was !== "playing") {
-      this.playStart = Date.now();
+      this.playStart = this.clockNow();
       this.playEnd = undefined;
     }
     this.endsAt = phase === "countdown" ? Date.now() + COUNTDOWN_MS : undefined;
@@ -661,7 +700,7 @@ export class SudokuService {
     const round = this.round, spec = this.spec;
     if (!round || !spec || this.phase !== "playing" || !round.isComplete() || this.recorded === round.key) return;
     this.recorded = round.key;
-    this.playEnd ??= Date.now();
+    this.playEnd ??= this.clockNow();
     // A game of turns is won on time, not on points: it does not count towards the room's scores.
     if (!spec.turns) recordResult(this.results, round.n, round.scores());
     if (spec.seriesIndex < spec.seriesTotal) this.endsAt = Date.now() + COUNTDOWN_MS;
