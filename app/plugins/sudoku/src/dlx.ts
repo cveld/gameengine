@@ -223,6 +223,18 @@ export class Dlx {
   }
 }
 
+/**
+ * 9x9 puzzles with one solution that make the search go back hundreds of times, also with "fewest options
+ * first" (which solves most puzzles without going back once). Found by trying many seeds of the game's generator.
+ */
+export const HARD_PUZZLES: readonly string[] = [
+  "300100000001500260000007000100000004000010392090420800000000080014080009700604120",
+  "208100060000000075005034100050400300300026000000000054070000230000302097900000500",
+  "001040007009060000600000204508000010300520000024800005000470008002900001000082700",
+  "670008005005000008000001090094000500002010083030006020000029034000100002003700900",
+  "070036009004750036300400000010900000506020900020000003009500001600000050000070804"
+];
+
 /** A grid from the address: one character per cell, 0 empty. Undefined when malformed or when digits clash. */
 export function readPuzzle(text: string | null): { size: 4 | 6 | 9; values: number[] } | undefined {
   const size = ([4, 6, 9] as const).find(s => s * s === text?.length);

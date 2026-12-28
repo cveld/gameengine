@@ -7,7 +7,7 @@ const path = require("node:path");
 const load = require("../../../tests/helpers/load-typescript.cjs");
 
 const src = file => path.join(__dirname, "..", "src", file);
-const { Dlx, GRIDS, readPuzzle, smallPuzzle } = load(src("dlx.ts"));
+const { Dlx, GRIDS, HARD_PUZZLES, readPuzzle, smallPuzzle } = load(src("dlx.ts"));
 const logic = load(src("sudoku.logic.ts"));
 const links = m => JSON.stringify([m.left, m.right, m.up, m.down, m.count, m.hidden]);
 
@@ -52,4 +52,16 @@ test("a small puzzle has one solution, and clashing givens are refused", () => {
 test("a puzzle from the address is read only when it makes sense", () => {
   assert.deepEqual(readPuzzle("1000000000000002"), { size: 4, values: [1, ...Array(14).fill(0), 2] });
   for (const bad of [null, "", "12", "5000000000000000", "1100000000000000", "x".repeat(16)]) assert.equal(readPuzzle(bad), undefined, String(bad));
+});
+
+test("the hard puzzles have one solution and make the search go back hundreds of times", () => {
+  for (const text of HARD_PUZZLES) {
+    const { size, values } = readPuzzle(text);
+    const m = new Dlx(GRIDS[size]);
+    m.give(values);
+    assert.equal(m.countSolutions(2), 1, text);
+    let backtracks = 0;
+    for (const step of m.search(true)) if (step.type === "remove") backtracks++;
+    assert.ok(backtracks > 200, `${text}: ${backtracks}`);
+  }
 });

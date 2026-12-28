@@ -35,6 +35,22 @@ test("dancing links: step through the search, play it to the end, on every grid"
   await p.context().close();
 });
 
+test("dancing links: a hard puzzle makes the search go back many times", { skip }, async () => {
+  const p = await page({ viewport: { width: 360, height: 700 } });
+  await p.goto(`${site.origin}/sudoku/dancing-links`);
+  await p.click("#dlxHard");
+  assert.equal(await p.locator("#dlxGrid > div").count(), 81);
+  const first = await p.textContent("#dlxGrid");
+  await p.fill("#dlxSpeed", "100");
+  await p.click("#dlxPlay");
+  await p.waitForSelector("#dlxMessage:has-text('Solved')", { timeout: 30000 });
+  assert.ok(Number(await p.textContent("#dlxBacktracks")) > 200);
+  await p.click("#dlxHard");
+  assert.notEqual(await p.textContent("#dlxGrid"), first, "the next one");
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 360), "no sideways scroll on a phone");
+  await p.context().close();
+});
+
 test("dancing links: the room's menu links to it, and the way back returns to the room", { skip }, async () => {
   const p = await page({ viewport: { width: 390, height: 800 } });
   await p.goto(`${site.origin}/sudoku?room=DLXM`);

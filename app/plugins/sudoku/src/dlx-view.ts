@@ -3,7 +3,7 @@
 import { html, type PropertyValues } from "lit";
 import { customElement, query, state } from "lit/decorators.js";
 import { PageElement } from "@/engine/element";
-import { Dlx, GRIDS, readPuzzle, smallPuzzle, type Step } from "./dlx";
+import { Dlx, GRIDS, HARD_PUZZLES, readPuzzle, smallPuzzle, type Step } from "./dlx";
 import { generatePuzzle } from "./sudoku.logic";
 import "./dlx.css";
 
@@ -32,6 +32,8 @@ export class DancingLinks extends PageElement {
   private last?: Step;
   private moves = 0;
   private backtracks = 0;
+  /** Which of the hard puzzles comes next. */
+  private hard = 0;
   private done = false;
   private raf = 0;
   private owed = 0;
@@ -68,6 +70,14 @@ export class DancingLinks extends PageElement {
       ? smallPuzzle(GRIDS[4], 5)
       : generatePuzzle(Math.floor(Math.random() * 0x100000000), "hard", this.size).givens;
     this.restart();
+  }
+
+  private hardPuzzle(): void {
+    this.size = 9;
+    this.entered.clear();
+    this.givens = [...HARD_PUZZLES[this.hard++ % HARD_PUZZLES.length]].map(Number);
+    this.restart();
+    this.message = "A hard one: the search has to go back hundreds of times. Press Play and turn the speed up.";
   }
 
   private restart(): void {
@@ -249,6 +259,7 @@ export class DancingLinks extends PageElement {
           <button type="button" class="btn btn-sm btn-outline-primary" id="dlxStep" ?disabled=${this.playing || this.done} @click=${() => this.advance(1)}><i class="bi bi-skip-forward-fill"></i> Step</button>
           <button type="button" class="btn btn-sm btn-outline-secondary" id="dlxRestart" @click=${() => this.restart()}><i class="bi bi-arrow-counterclockwise"></i> Restart</button>
           <button type="button" class="btn btn-sm btn-outline-secondary" id="dlxNew" @click=${() => this.newPuzzle()}>New puzzle</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="dlxHard" @click=${() => this.hardPuzzle()}>Hard puzzle</button>
           <label class="dlx-speed">Speed <input type="range" class="form-range" id="dlxSpeed" min="0" max="100" .value=${String(position)}
             @input=${(e: Event) => (this.speed = SLOWEST * (FASTEST / SLOWEST) ** (Number((e.target as HTMLInputElement).value) / 100))}></label>
           <label class="form-check m-0"><input type="checkbox" class="form-check-input" id="dlxSmallest" .checked=${this.smallest}
