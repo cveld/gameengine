@@ -25,11 +25,9 @@ now the leading version: change the game in this repo.
   Universal Base Characters and Universal Animation Library (both CC0, see
   `models/LICENSE.txt`) from `models/` and replaces the procedural figures once
   loaded (`document.documentElement.dataset.people` becomes `3d`; on failure or
-  with `?people=simple` it stays `procedural`). Only head, neck and hands of the
-  base body are kept (hidden triangles are dropped, a shader trims the edges);
-  the Victorian clothes are generated in bind-pose space from the NPC `look`
-  and skinned to the same skeleton with inverse-distance weights, so they bend
-  with the clips (Idle, Idle_Talking, Sitting_Idle, Sitting_Talking). Hats are
+  with `?people=simple` it stays `procedural`). Only head, neckline and hands of the
+  base body are kept (hidden triangles are dropped, a shader trims the edges).
+  Hats are
   rigid on the Head bone, hair pieces come from the pack. NPCs play the talking
   clip while their dialogue is open; head look is an additive neck/head turn.
   The game now uses an import map for `three` and `three/addons/`.
@@ -39,6 +37,19 @@ now the leading version: change the game in this repo.
   Software rendering (SwiftShader) runs at about 3 fps with all 19 people, so
   timing-based headless VR checks need longer waits; real-device frame rate is
   not yet measured.
+- Clothes (reworked December 30, 2026: the torso was a separate tube, with tube
+  sleeves and ball shoulders that came loose when the arms moved). `garments.js`
+  smooths the body mesh once per base (so muscles do not show), and `dress()` in
+  `people3d.js` cuts each garment out of that surface with `cut()` and pushes it
+  out a little. Coat or bodice with both sleeves is one surface and keeps the
+  authored skin weights; collar, lapels, cuffs, belt, bib and shawl are cut the
+  same way. Do not go back to separate tubes for body parts that must connect.
+  Coat tails, skirts and aprons hang from the waist (`drape()`/`hang()`): their
+  radius follows the hips and only widens downwards, sitting people get their own
+  narrower drape. `neckline()` is the one place that decides where skin ends and
+  cloth begins; skin mask and clothes both use it. About 17,000 triangles per
+  person (was 13,000), but with shared vertices, so fewer vertices to skin. `garments.js` has no three.js import, so
+  `tests/mist-people-clothes.test.cjs` runs it on the real models.
 - Pub sound (November 29, 2026, after the user found the synthesized chatter
   mechanical): two CC0 Freesound recordings in `sounds/` (see
   `sounds/LICENSE.txt`) are decoded with Web Audio and looped with 3 s
