@@ -102,15 +102,28 @@ test("dancing links: scrub the timeline, jump to what happens and follow the alg
     assert.equal(await p.locator("#dlxGrid > div.unit").count(), /^cell/.test(about) ? 1 : 9, about);
     assert.ok(await p.locator("#dlxGrid .ghost").count(), "and shows where it can still go");
 
+    // Pointing at the matrix says what a column is, and shows it on the grid.
+    const matrix = p.locator(".dlx-matrix canvas");
+    await matrix.scrollIntoViewIfNeeded();
+    await matrix.click({ position: { x: 1.5, y: 60 } });
+    // On a narrow screen a column is about a pixel wide: one of the first cells of the top row.
+    const [, pointed] = (await p.textContent("#dlxHover")).match(/^cell r1c(\d) is filled: /);
+    assert.equal(await p.locator("#dlxGrid > div.unit").getAttribute("data-cell"), String(pointed - 1));
+    await p.mouse.move(0, 0);
+
     // Jumping to events, with the algorithm and its stack alongside.
     await p.check("#dlxFollow");
     await p.fill("#dlxScrub", "0");
     await p.click('[data-event="guess"] .dlx-next');
-    assert.match(await p.textContent(".dlx-code li.now"), /fewest rows/);
+    assert.match(await p.textContent(".dlx-code li.now"), /fewest options/);
     assert.ok(await p.locator(".dlx-stack li.now.guess").count());
     await p.click('[data-event="dead"] .dlx-next');
     assert.match(await p.textContent(".dlx-code li.now"), /dead end/);
     assert.match(await p.textContent("#dlxMessage"), /Dead end/);
+    // Down in the search the r that is in the solution stays marked, also while columns are covered.
+    await p.fill("#dlxScrub", "3000");
+    assert.equal(await p.locator("#dlxGrid > div.current").count(), 1);
+    assert.match(await p.textContent("#dlxNow"), /r\d c\d|r\dc\d = \d/);
     await p.click('[data-event="retreat"] .dlx-next');
     assert.match(await p.textContent(".dlx-code li.now"), /remove r/);
     assert.ok(await p.locator(".dlx-rows .tried").count());
@@ -119,7 +132,7 @@ test("dancing links: scrub the timeline, jump to what happens and follow the alg
     await p.click('[data-event="guess"] .dlx-previous');
     assert.ok(await moves() < length);
     await p.click(".dlx-column >> nth=0");
-    assert.match(await p.textContent(".dlx-code li.now"), /fewest rows/);
+    assert.match(await p.textContent(".dlx-code li.now"), /fewest options/);
     assert.ok(await p.evaluate(w => document.documentElement.scrollWidth <= w, viewport.width), "no sideways scroll");
     // The grid and the running line are on screen together.
     await p.locator("#dlxGrid").scrollIntoViewIfNeeded();
@@ -145,6 +158,28 @@ test("dancing links: a long search is worked out in pieces, visibly, and the pag
   await p.waitForSelector("#dlxRecording", { state: "detached", timeout: 60000 });
   assert.equal(await p.textContent("#dlxLength"), "1000000");
   assert.equal(await p.textContent("#dlxMoves"), "1", "stays where we were");
+  await p.context().close();
+});
+
+test("dancing links: the puzzle has a code, and a link opens it at the same move", { skip }, async () => {
+  const p = await page({ viewport: { width: 360, height: 700 } });
+  await p.goto(`${site.origin}/sudoku/dancing-links`);
+  await p.click("#dlxHard");
+  const code = await p.textContent("#dlxCode");
+  assert.match(code, /^\d{81}$/);
+  await p.check("#dlxFollow");
+  await p.fill("#dlxScrub", "1234");
+  await p.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
+  await p.click("#dlxCopy");
+  await p.waitForSelector("#dlxCopy:has-text('Link copied')");
+  const link = await p.evaluate(() => window.copied), grid = await p.textContent("#dlxGrid");
+  assert.ok(link.includes(`puzzle=${code}`) && link.endsWith("move=1234"), link);
+  await p.goto("about:blank");
+  await p.goto(link);
+  assert.equal(await p.textContent("#dlxMoves"), "1234");
+  assert.equal(await p.textContent("#dlxGrid"), grid);
+  assert.ok(await p.isChecked("#dlxFollow"));
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= 360), "no sideways scroll");
   await p.context().close();
 });
 

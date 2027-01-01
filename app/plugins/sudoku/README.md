@@ -285,6 +285,12 @@ to guesses, dead ends, the longest way back and the solution (`dlx-timeline.ts` 
 A move about a constraint ("3 in column 5") lights up that row, column, box or cell on the grid, with the
 digits that can still go there drawn faintly, and its column in the matrix.
 
+Under the grid is the puzzle as a code (a digit per cell) and **Copy link to this move**
+(`?puzzle=…&move=N`, with `follow=1` and `first=1` for the two options).
+
+The column being worked on (c) and the option of it in the solution (r) stay outlined in the matrix, r also
+on the grid. Pointing at (or pressing) the matrix names the column and row and shows them on the grid.
+
 **Follow the algorithm** shows the pseudocode with the line that is running, and the stack of choices: per
 level the column, its rows, the one being tried and the ones taken out again. Press a column to go back to
 the move where it was chosen.

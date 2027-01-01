@@ -52,7 +52,14 @@ export function drawOverview(canvas: HTMLCanvasElement, trace: Trace): void {
   });
   const mark = (positions: number[], color: string, y: number) => {
     ctx.fillStyle = color;
-    for (const p of positions) ctx.fillRect(x(p) - 0.5, y, 1.5, 3);
+    // A long search has tens of thousands of them: one mark per pixel is all that can be seen.
+    let last = -1;
+    for (const p of positions) {
+      const at = Math.round(x(p));
+      if (at === last) continue;
+      last = at;
+      ctx.fillRect(at - 0.5, y, 1.5, 3);
+    }
   };
   mark(trace.events.guess, "#ffc107", 0);
   mark(trace.events.dead, "#dc3545", 4);

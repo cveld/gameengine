@@ -6,15 +6,15 @@ import { Dlx, type Grid, type Step } from "./dlx";
 /** Algorithm X as it runs here; `lineOf` says which line a move belongs to. */
 export const PSEUDOCODE: readonly string[] = [
   "search():",
-  "  if no column is left: solved",
-  "  c = the column with the fewest rows",
-  "  if c has no rows: dead end, go back",
+  "  if no constraint is left: solved",
+  "  c = constraint with the fewest options",
+  "  if c has no options: dead end, go back",
   "  cover(c)",
-  "  for each row r in c:",
+  "  for each option r of c:",
   "    add r to the solution",
-  "    cover the other columns of r",
+  "    cover the other constraints of r",
   "    search()",
-  "    uncover those columns",
+  "    uncover those constraints",
   "    remove r from the solution",
   "  uncover(c)"
 ];

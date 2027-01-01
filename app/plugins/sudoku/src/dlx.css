@@ -32,8 +32,8 @@
 .dlx-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 10px; margin-top: 4px; font-size: 0.75rem; color: #6c757d; }
 .dlx-legend i { display: inline-block; width: 8px; height: 8px; margin-right: 3px; }
 .dlx-algorithm { flex: 1 1 420px; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 24px; }
-.dlx-code { flex: 0 0 auto; max-width: 100%; list-style: none; margin: 0; padding: 6px 0; border: 1px solid #dee2e6; border-radius: 6px; background: #f8f9fa; font: 0.8rem/1.6 var(--bs-font-monospace, monospace); }
-.dlx-code li { white-space: pre; padding: 0 12px; }
+.dlx-code { max-width: 100%; overflow-x: auto; list-style: none; margin: 0; padding: 6px 0; border: 1px solid #dee2e6; border-radius: 6px; background: #f8f9fa; font: 0.8rem/1.6 var(--bs-font-monospace, monospace); }
+.dlx-code li { white-space: pre; padding: 0 10px; }
 .dlx-code li.now { background: #ffe69c; font-weight: 700; }
 .dlx-stack { flex: 1 1 260px; min-width: 0; }
 .dlx-stack ol { max-height: 15rem; overflow: auto; margin-bottom: 4px; padding-left: 2.2em; font-size: 0.8rem; }
@@ -49,3 +49,12 @@
 .dlx-grid div.unit { box-shadow: inset 0 0 0 2px var(--unit); background: color-mix(in srgb, var(--unit) 22%, #fff); }
 .dlx-grid .ghost { color: var(--unit); opacity: 0.7; text-align: center; overflow-wrap: anywhere; }
 .dlx-grid .ghost.many { font-size: calc(80px / var(--n)); line-height: 1.1; }
+.dlx-rows em { color: #6c757d; font-size: 0.75rem; }
+.dlx-puzzle { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 8px; font-size: 0.875rem; }
+.dlx-puzzle code { word-break: break-all; user-select: all; }
+.dlx-program { flex: 0 1 auto; min-width: 0; max-width: min(100%, 23rem); }
+.dlx-now { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; margin: 6px 0; font-size: 0.875rem; }
+.dlx-now dd { margin: 0; }
+.dlx-grid div.current { outline: 3px solid #0d6efd; outline-offset: -3px; }
+.dlx-grid div.pointed { outline: 3px dashed #d63384; outline-offset: -3px; }
+.dlx-hover { min-height: 1.4em; margin: 0 0 4px; font-size: 0.875rem; }

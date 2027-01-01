@@ -14,6 +14,8 @@ const KIND_COLORS = ["#0d6efd", "#198754", "#fd7e14", "#6f42c1"];
 const KIND_NAMES = ["Cell filled", "Digit in row", "Digit in column", "Digit in box"];
 /** Moves per second at the two ends of the speed slider. */
 const SLOWEST = 1, FASTEST = 3000;
+/** Height of the row of column headers above the matrix. */
+const HEADER = 14;
 /** The places the buttons of the timeline jump to. */
 const EVENTS: { kind: EventKind; label: string; title: string }[] = [
   { kind: "guess", label: "Guess", title: "a column with more than one row: the search has to guess" },
@@ -30,6 +32,10 @@ export class DancingLinks extends PageElement {
   @state() private speed = 30;
   /** Show the pseudocode and the stack of choices. */
   @state() private follow = false;
+  @state() private copied = false;
+  /** The column and option of the matrix under the pointer. */
+  @state() private hover?: { column: number; row?: number };
+  private copiedTimer?: number;
   /** Bumped after every batch of moves. */
   @state() private frame = 0;
   @query(".dlx-matrix canvas") private canvas?: HTMLCanvasElement;
@@ -47,6 +53,8 @@ export class DancingLinks extends PageElement {
   private raf = 0;
   /** The next piece of the recording that is still to be made. */
   private recorder?: number;
+  /** When the page last showed how far the recording is. */
+  private shown = 0;
   private owed = 0;
   private previous = 0;
   /** Wheel and drag distances that have not amounted to a move yet. */
@@ -79,6 +87,8 @@ export class DancingLinks extends PageElement {
   /** The puzzle of the game, when the address carries one; otherwise a new one. */
   private takeOver(): void {
     const query = new URLSearchParams(location.search);
+    this.smallest = query.get("first") !== "1";
+    this.follow = query.get("follow") === "1";
     const puzzle = readPuzzle(query.get("puzzle"));
     if (!puzzle) return this.newPuzzle();
     const given = readPuzzle(query.get("given"));
@@ -86,6 +96,10 @@ export class DancingLinks extends PageElement {
     this.givens = puzzle.values;
     this.entered = new Set(puzzle.values.flatMap((v, cell) => (v && given && !given.values[cell] ? [cell] : [])));
     this.restart();
+    const move = Math.min(Number(query.get("move")) || 0, MAX_MOVES);
+    // A link to a move far into a long search waits for the recording to get there.
+    while (!this.trace.finished && this.trace.length < move) this.trace.record(50);
+    this.seek(move);
   }
 
   protected override updated(_changed: PropertyValues): void {
@@ -118,9 +132,66 @@ export class DancingLinks extends PageElement {
   }
 
   /** Records the search of the puzzle from scratch and goes to its start. */
+  /** The digits of the puzzle on show, one per cell (0: empty). */
+  private get code(): string {
+    return this.givens.join("");
+  }
+
+  /** A link to this puzzle at the move we are looking at. */
+  private viewLink(): string {
+    const url = new URL("/sudoku/dancing-links", location.origin);
+    url.searchParams.set("puzzle", this.code);
+    if (this.entered.size) url.searchParams.set("given", this.givens.map((v, cell) => (this.entered.has(cell) ? 0 : v)).join(""));
+    if (!this.smallest) url.searchParams.set("first", "1");
+    if (this.follow) url.searchParams.set("follow", "1");
+    if (this.trace.position) url.searchParams.set("move", String(this.trace.position));
+    return url.toString();
+  }
+
+  private async copyLink(): Promise<void> {
+    const link = this.viewLink();
+    try {
+      await navigator.clipboard.writeText(link);
+    } catch {
+      window.prompt("Copy this link:", link);
+      return;
+    }
+    this.copied = true;
+    window.clearTimeout(this.copiedTimer);
+    this.copiedTimer = window.setTimeout(() => (this.copied = false), 2000);
+  }
+
+  /** The c and r of the algorithm: the column the search is working on, and the option of it that is in the solution. */
+  private current(): { column?: number; row?: number } {
+    const top = this.trace.stack().at(-1), move = this.trace.move(this.trace.position);
+    const row = top?.active || move?.type === "remove" ? top?.rows[top.index] : undefined;
+    return { column: top?.column, row };
+  }
+
+  /** Which column (and option) of the matrix the pointer is over. */
+  private point(e: PointerEvent): void {
+    const canvas = e.currentTarget as HTMLCanvasElement, box = canvas.getBoundingClientRect();
+    const m = this.matrix;
+    const column = Math.min(m.columns, Math.max(1, Math.floor(((e.clientX - box.left) / canvas.clientWidth) * m.columns) + 1));
+    const row = Math.floor(((e.clientY - box.top - HEADER) / (canvas.clientHeight - HEADER)) * m.options.length);
+    // An option is only meant where it has a one in this column.
+    const has = (o: number) => [0, 1, 2, 3].some(i => m.column[m.nodeOf(o) + i] === column);
+    const near = [row, row - 1, row + 1].find(o => o >= 0 && o < m.options.length && has(o));
+    if (this.hover?.column !== column || this.hover.row !== near) this.hover = { column, row: near };
+  }
+
+  /** What the pointer is over, in words. */
+  private hoverText(): string {
+    if (!this.hover) return "Point at the matrix to see what a column stands for.";
+    const m = this.matrix, { column, row } = this.hover;
+    const state = m.covered[column] ? "covered" : `${m.count[column]} ${m.count[column] === 1 ? "option" : "options"} left`;
+    return `${m.columnName(column)}: ${state}${row === undefined ? "" : ` · row ${m.optionName(row)}`}`;
+  }
+
   private restart(): void {
     this.pause();
     window.clearTimeout(this.recorder);
+    this.hover = undefined;
     this.trace = new Trace(GRIDS[this.size], this.givens, this.smallest);
     this.note = "";
     this.record();
@@ -128,8 +199,13 @@ export class DancingLinks extends PageElement {
 
   /** Works out the search in small pieces: the page stays usable and shows how far it is. */
   private record = () => {
-    if (!this.trace.record(25)) this.recorder = window.setTimeout(this.record);
-    this.frame++;
+    const finished = this.trace.record(25);
+    if (!finished) this.recorder = window.setTimeout(this.record);
+    // Drawing costs more than recording: a few times a second is enough to see it grow.
+    if (finished || performance.now() - this.shown >= 200) {
+      this.shown = performance.now();
+      this.frame++;
+    }
   };
 
   private columnsLeft(): number {
@@ -295,19 +371,35 @@ export class DancingLinks extends PageElement {
   /** The algorithm itself: the line that is running, and the choices it is inside of. */
   private algorithm() {
     const m = this.matrix, position = this.trace.position, line = this.trace.lineOf(position);
-    const stack = this.trace.stack();
+    const stack = this.trace.stack(), now = this.current();
     return html`
       <section class="dlx-algorithm" id="dlxAlgorithm" aria-label="The algorithm, step by step">
-        <ol class="dlx-code">${PSEUDOCODE.map((text, i) => html`<li class=${position && i === line ? "now" : ""}>${text}</li>`)}</ol>
+        <div class="dlx-program">
+          <ol class="dlx-code">${PSEUDOCODE.map((text, i) => html`<li class=${position && i === line ? "now" : ""}>${text}</li>`)}</ol>
+          <dl class="dlx-now" id="dlxNow">
+            <dt>c</dt><dd>${now.column === undefined ? "–" : m.columnName(now.column)}</dd>
+            <dt>r</dt><dd>${now.row === undefined ? "–" : m.optionName(now.row)}</dd>
+          </dl>
+          <details class="small">
+            <summary>What do these mean?</summary>
+            <p class="mb-1"><b>c</b> is one column of the matrix: a constraint, such as "1 in row 7". <b>r</b> is one row: an option, such as
+              "r7c6 = 1". <b>Add r to the solution</b>: the digit goes on the grid and the row turns yellow. <b>Cover</b>: the block
+              above a column turns grey, and the rows that clash fade: they cannot be picked any more.</p>
+            <p class="mb-0"><b>Why the fewest options?</b> Every option of c may have to be tried. With one option there is nothing to
+              guess, with none the dead end shows at once, and with two a wrong guess costs far less than with nine. Untick
+              "Fewest options first" to see the difference.</p>
+          </details>
+        </div>
         <div class="dlx-stack">
           <h2 class="h6">Choices so far <small class="text-muted">depth ${this.trace.depthAt(position)}</small></h2>
           ${stack.length ? nothing : html`<p class="small text-muted mb-0">None yet.</p>`}
           <ol>${stack.map((choice, i) => html`
             <li class="${i === stack.length - 1 ? "now" : ""} ${choice.rows.length > 1 ? "guess" : ""}">
               <button type="button" class="dlx-column" title="Go to where this column was chosen" @click=${() => this.jump(choice.at)}>${m.columnName(choice.column)}</button>
-              <span class="dlx-rows">${choice.rows.map((row, k) => html`<span class=${k < choice.index || (k === choice.index && !choice.active) ? "tried" : k === choice.index ? "trying" : ""}>${m.optionName(row)}</span>`)}</span>
+              <span class="dlx-rows">${choice.rows.map((row, k) => html`<span class=${k < choice.index || (k === choice.index && !choice.active) ? "tried" : k === choice.index ? "trying" : ""}>${m.optionName(row)}</span>`)}${choice.rows.length === 1 ? html`<em>only option</em>` : nothing}</span>
             </li>`)}</ol>
-          <p class="small text-muted mb-0">Yellow: a guess, more than one row to try. Struck through: tried and taken out again.</p>
+          <p class="small text-muted mb-0">Each line is a constraint the search picked, and its options. One option: it is forced.
+          Yellow: more than one, so a guess. Struck through: tried and taken out again.</p>
         </div>
       </section>`;
   }
@@ -333,7 +425,7 @@ export class DancingLinks extends PageElement {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    const header = 14, cols = m.columns, rows = m.options.length, perKind = cols / 4;
+    const header = HEADER, cols = m.columns, rows = m.options.length, perKind = cols / 4;
     const dx = width / cols, dy = (height - header) / rows;
     const x = (head: number) => (head - 0.5) * dx, y = (row: number) => header + (row + 0.5) * dy;
     const kind = (head: number) => Math.floor((head - 1) / perKind);
@@ -357,6 +449,22 @@ export class DancingLinks extends PageElement {
       ctx.strokeStyle = KIND_COLORS[kind(light.column)];
       ctx.lineWidth = 1.5;
       ctx.strokeRect(left, 0.75, band, height - 1.5);
+    }
+
+    // The c and r of the algorithm stay outlined; what the pointer is over is dashed.
+    const outline = (column: number | undefined, row: number | undefined, color: string) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5;
+      if (column !== undefined) ctx.strokeRect(x(column) - Math.max(5, dx) / 2, 0.75, Math.max(5, dx), height - 1.5);
+      if (row !== undefined) ctx.strokeRect(0.75, y(row) - Math.max(6, dy) / 2, width - 1.5, Math.max(6, dy));
+    };
+    const now = this.current();
+    outline(now.column, undefined, "#212529");
+    outline(undefined, now.row, "#0d6efd");
+    if (this.hover) {
+      ctx.setLineDash([4, 3]);
+      outline(this.hover.column, this.hover.row, "#d63384");
+      ctx.setLineDash([]);
     }
 
     // The links, while there is room to tell them apart.
@@ -395,17 +503,19 @@ export class DancingLinks extends PageElement {
     const { size, boxRows, boxCols } = this.matrix.grid;
     const values = this.matrix.values();
     const light = this.highlight();
-    const lit = light.row === undefined ? undefined : this.matrix.options[light.row].cell;
+    const cellOf = (row: number | undefined) => (row === undefined ? undefined : this.matrix.options[row].cell);
+    const lit = cellOf(light.row), current = cellOf(this.current().row), pointed = cellOf(this.hover?.row);
     // A move about a constraint: its row, column, box or cell, with faintly where the digit can go.
-    const about = light.column === undefined ? undefined : this.matrix.constraint(light.column);
-    const dead = this.trace.typeAt(this.trace.position) === "dead";
+    const column = this.hover?.column ?? light.column;
+    const about = column === undefined ? undefined : this.matrix.constraint(column);
+    const dead = !this.hover && this.trace.typeAt(this.trace.position) === "dead";
     const color = about && (dead ? "#dc3545" : KIND_COLORS[about.kind]);
     return html`<div class="dlx-grid" id="dlxGrid" style="--n: ${size}">
       ${values.map((v, cell) => {
         const r = Math.floor(cell / size), c = cell % size;
         const unit = !!about && about.cells.includes(cell);
         const ghosts = unit && !v ? about.options.filter(o => o.cell === cell).map(o => o.digit) : [];
-        return html`<div data-cell=${cell} style=${unit ? `--unit: ${color}` : nothing} class="${this.entered.has(cell) ? "entered" : this.givens[cell] ? "given" : v ? "placed" : ""} ${cell === lit ? (light.bad ? "bad" : "lit") : ""} ${unit ? "unit" : ""} ${c % boxCols === 0 && c ? "box-left" : ""} ${r % boxRows === 0 && r ? "box-top" : ""}">${v || (ghosts.length ? html`<span class="ghost ${ghosts.length > 1 ? "many" : ""}">${ghosts.join(ghosts.length > 4 ? "" : " ")}</span>` : "")}</div>`;
+        return html`<div data-cell=${cell} style=${unit ? `--unit: ${color}` : nothing} class="${this.entered.has(cell) ? "entered" : this.givens[cell] ? "given" : v ? "placed" : ""} ${cell === lit ? (light.bad ? "bad" : "lit") : ""} ${unit ? "unit" : ""} ${cell === current ? "current" : ""} ${cell === pointed ? "pointed" : ""} ${c % boxCols === 0 && c ? "box-left" : ""} ${r % boxRows === 0 && r ? "box-top" : ""}">${v || (ghosts.length ? html`<span class="ghost ${ghosts.length > 1 ? "many" : ""}">${ghosts.join(ghosts.length > 4 ? "" : " ")}</span>` : "")}</div>`;
       })}
     </div>`;
   }
@@ -446,14 +556,25 @@ export class DancingLinks extends PageElement {
               <dt>Constraints left</dt><dd id="dlxColumns">${this.columnsLeft()}</dd>
               <dt>Options left</dt><dd id="dlxRows">${this.rowsLeft()}</dd>
             </dl>
+            <div class="dlx-puzzle">
+              <span>Puzzle <code id="dlxCode">${this.code}</code></span>
+              <button type="button" class="btn btn-sm btn-outline-secondary" id="dlxCopy" @click=${() => this.copyLink()}>
+                <i class="bi ${this.copied ? "bi-check2" : "bi-link-45deg"}"></i> ${this.copied ? "Link copied" : "Copy link to this move"}</button>
+            </div>
           </div>
           ${this.follow ? this.algorithm() : nothing}
           <figure class="dlx-matrix">
             <figcaption>
               ${KIND_NAMES.map((name, i) => html`<span><i style="background: ${KIND_COLORS[i]}"></i>${name}</span>`)}
-              <span><i style="background: #ffc107"></i>Chosen</span>
+              <span><i style="background: #ffc107"></i>In the solution</span>
+              <span><i style="border: 2px solid #212529"></i>c</span>
+              <span><i style="border: 2px solid #0d6efd"></i>r</span>
+              <span>A grey block at the top: that column is covered.</span>
             </figcaption>
-            <canvas role="img" aria-label="The exact cover matrix: a column per constraint, a row per option"></canvas>
+            <p class="dlx-hover" id="dlxHover">${this.hoverText()}</p>
+            <canvas role="img" aria-label="The exact cover matrix: a column per constraint, a row per option"
+              @pointermove=${this.point} @pointerdown=${this.point}
+              @pointerleave=${(e: PointerEvent) => e.pointerType === "mouse" && (this.hover = undefined)}></canvas>
           </figure>
         </div>
         <details class="small mt-2">
