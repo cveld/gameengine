@@ -1,9 +1,11 @@
 // The page that shows dancing links at work: the sudoku grid on one side, the exact cover matrix
 // on the other. On the 4x4 grid the matrix is small enough to draw the links themselves.
-import { html, type PropertyValues } from "lit";
+import { html, nothing, type PropertyValues } from "lit";
 import { customElement, query, state } from "lit/decorators.js";
 import { PageElement } from "@/engine/element";
-import { Dlx, GRIDS, HARD_PUZZLES, readPuzzle, smallPuzzle, type Step } from "./dlx";
+import { GRIDS, HARD_PUZZLES, readPuzzle, smallPuzzle, type Dlx, type Step } from "./dlx";
+import { BAR, drawCloseUp, drawOverview, MOVE_COLORS, MOVE_NAMES } from "./dlx-timeline";
+import { PSEUDOCODE, Trace, type EventKind } from "./dlx-trace";
 import { generatePuzzle } from "./sudoku.logic";
 import "./dlx.css";
 
@@ -12,6 +14,13 @@ const KIND_COLORS = ["#0d6efd", "#198754", "#fd7e14", "#6f42c1"];
 const KIND_NAMES = ["Cell filled", "Digit in row", "Digit in column", "Digit in box"];
 /** Moves per second at the two ends of the speed slider. */
 const SLOWEST = 1, FASTEST = 3000;
+/** The places the buttons of the timeline jump to. */
+const EVENTS: { kind: EventKind; label: string; title: string }[] = [
+  { kind: "guess", label: "Guess", title: "a column with more than one row: the search has to guess" },
+  { kind: "dead", label: "Dead end", title: "a column without rows: a guess was wrong" },
+  { kind: "retreat", label: "Longest way back", title: "where the most guesses are taken back in one go" },
+  { kind: "solved", label: "Solved", title: "the solution" }
+];
 
 @customElement("dancing-links")
 export class DancingLinks extends PageElement {
@@ -19,31 +28,47 @@ export class DancingLinks extends PageElement {
   @state() private smallest = true;
   @state() private playing = false;
   @state() private speed = 30;
-  @state() private message = "";
+  /** Show the pseudocode and the stack of choices. */
+  @state() private follow = false;
   /** Bumped after every batch of moves. */
   @state() private frame = 0;
-  @query("canvas") private canvas?: HTMLCanvasElement;
+  @query(".dlx-matrix canvas") private canvas?: HTMLCanvasElement;
+  @query("#dlxOverview") private overview?: HTMLCanvasElement;
+  @query("#dlxCloseUp") private closeUp?: HTMLCanvasElement;
 
   private givens: number[] = [];
   /** Of a puzzle taken over from the game: the digits the players filled in (shown apart from the givens). */
   private entered = new Set<number>();
-  matrix!: Dlx;
-  private run!: Generator<Step, boolean>;
-  private last?: Step;
-  private moves = 0;
-  private backtracks = 0;
+  private trace!: Trace;
+  /** A word about the puzzle, shown before the first move. */
+  private note = "";
   /** Which of the hard puzzles comes next. */
   private hard = 0;
-  private done = false;
   private raf = 0;
   private owed = 0;
   private previous = 0;
-  private resize = () => this.draw();
+  /** Wheel and drag distances that have not amounted to a move yet. */
+  private wheeled = 0;
+  private drag?: { x: number; position: number; moved: boolean };
+  private resize = () => {
+    this.draw();
+    this.drawTimeline();
+  };
+
+  private get matrix(): Dlx {
+    return this.trace.matrix;
+  }
+
+  private get done(): boolean {
+    return this.trace.position >= this.trace.length;
+  }
 
   override connectedCallback(): void {
     super.connectedCallback();
     window.addEventListener("resize", this.resize);
     this.track(() => window.removeEventListener("resize", this.resize));
+    window.addEventListener("keydown", this.onKey);
+    this.track(() => window.removeEventListener("keydown", this.onKey));
     this.track(() => cancelAnimationFrame(this.raf));
     this.takeOver();
   }
@@ -62,6 +87,15 @@ export class DancingLinks extends PageElement {
 
   protected override updated(_changed: PropertyValues): void {
     this.draw();
+    this.drawTimeline();
+    // The current choice is the last of the list.
+    const choices = this.renderRoot.querySelector(".dlx-stack ol");
+    if (choices) choices.scrollTop = choices.scrollHeight;
+  }
+
+  private drawTimeline(): void {
+    if (this.overview) drawOverview(this.overview, this.trace);
+    if (this.closeUp) drawCloseUp(this.closeUp, this.trace);
   }
 
   private newPuzzle(): void {
@@ -77,18 +111,14 @@ export class DancingLinks extends PageElement {
     this.entered.clear();
     this.givens = [...HARD_PUZZLES[this.hard++ % HARD_PUZZLES.length]].map(Number);
     this.restart();
-    this.message = "A hard one: the search has to go back hundreds of times. Press Play and turn the speed up.";
+    this.note = "A hard one: the search has to go back hundreds of times. Press Play and turn the speed up.";
   }
 
+  /** Records the search of the puzzle from scratch and goes to its start. */
   private restart(): void {
     this.pause();
-    this.matrix = new Dlx(GRIDS[this.size]);
-    this.matrix.give(this.givens);
-    this.run = this.matrix.search(this.smallest);
-    this.last = undefined;
-    this.moves = this.backtracks = 0;
-    this.done = false;
-    this.message = `The givens are already covered. ${this.columnsLeft()} constraints are left to satisfy.`;
+    this.trace = new Trace(GRIDS[this.size], this.givens, this.smallest);
+    this.note = "";
     this.frame++;
   }
 
@@ -102,22 +132,23 @@ export class DancingLinks extends PageElement {
     return this.matrix.hidden.filter(h => !h).length;
   }
 
-  /** Does `moves` moves of the search and shows where it ends up. */
-  private advance(moves: number): void {
-    for (let i = 0; i < moves && !this.done; i++) {
-      const next = this.run.next();
-      if (next.done) {
-        this.done = true;
-        break;
-      }
-      this.last = next.value;
-      this.moves++;
-      if (this.last.type === "remove") this.backtracks++;
-      if (this.last.type === "solved") this.done = true;
-    }
-    if (this.last) this.message = this.describe(this.last);
+  /** Goes to the state after `position` moves, forwards or backwards. */
+  private seek(position: number): void {
+    this.trace.seek(position);
     if (this.done) this.pause();
     this.frame++;
+  }
+
+  /** A move the player asked for: it ends the playing. */
+  private jump(position: number): void {
+    this.pause();
+    this.seek(position);
+  }
+
+  private message(): string {
+    const step = this.trace.move(this.trace.position);
+    if (!step) return this.note || `The givens are already covered. ${this.columnsLeft()} constraints are left to satisfy.`;
+    return this.describe(step);
   }
 
   private describe(step: Step): string {
@@ -135,7 +166,7 @@ export class DancingLinks extends PageElement {
 
   private play(): void {
     if (this.playing) return this.pause();
-    if (this.done) this.restart();
+    if (this.done) this.seek(0);
     this.playing = true;
     this.owed = 1;
     this.previous = performance.now();
@@ -145,7 +176,7 @@ export class DancingLinks extends PageElement {
       this.previous = now;
       const moves = Math.floor(this.owed);
       this.owed -= moves;
-      if (moves) this.advance(moves);
+      if (moves) this.seek(this.trace.position + moves);
       if (this.playing) this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
@@ -156,9 +187,118 @@ export class DancingLinks extends PageElement {
     cancelAnimationFrame(this.raf);
   }
 
+  private onKey = (e: KeyboardEvent) => {
+    if ((e.key !== "ArrowLeft" && e.key !== "ArrowRight") || (e.target as Element).closest?.("input")) return;
+    e.preventDefault();
+    this.jump(this.trace.position + (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 10 : 1));
+  };
+
+  /** Scrolling over the timeline walks through the moves, one per notch of the wheel. */
+  private onWheel = {
+    handleEvent: (e: WheelEvent) => {
+      e.preventDefault();
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      this.wheeled += delta * (e.deltaMode ? 40 : 1);
+      // A notch of a mouse wheel is about 100 pixels; a touch pad sends many small steps.
+      const notch = Math.abs(delta) >= 50 ? Math.abs(delta) : 40;
+      const moves = Math.trunc(this.wheeled / notch);
+      if (!moves) return;
+      this.wheeled -= moves * notch;
+      this.jump(this.trace.position + moves);
+    },
+    passive: false
+  };
+
+  /** The whole search: a press or drag goes to that place. */
+  private scrubOverview(e: PointerEvent): void {
+    const canvas = e.currentTarget as HTMLCanvasElement;
+    if (e.type === "pointerdown") canvas.setPointerCapture(e.pointerId);
+    else if (!canvas.hasPointerCapture(e.pointerId)) return;
+    const box = canvas.getBoundingClientRect();
+    this.jump(((e.clientX - box.left) / box.width) * this.trace.length);
+  }
+
+  /** The close-up: drag the moves past, or press one to go there. */
+  private dragCloseUp(e: PointerEvent): void {
+    const canvas = e.currentTarget as HTMLCanvasElement;
+    if (e.type === "pointerdown") {
+      canvas.setPointerCapture(e.pointerId);
+      this.pause();
+      this.drag = { x: e.clientX, position: this.trace.position, moved: false };
+      return;
+    }
+    const drag = this.drag;
+    if (!drag) return;
+    const moves = Math.round((drag.x - e.clientX) / BAR);
+    if (moves) drag.moved = true;
+    if (e.type === "pointermove") {
+      if (drag.moved) this.jump(drag.position + moves);
+      return;
+    }
+    this.drag = undefined;
+    if (e.type === "pointerup" && !drag.moved) {
+      const box = canvas.getBoundingClientRect();
+      this.jump(drag.position + Math.round((e.clientX - box.left - box.width / 2) / BAR));
+    }
+  }
+
+  private timeline() {
+    const { position, length, complete } = this.trace;
+    return html`
+      <section class="dlx-timeline" aria-label="Timeline">
+        <canvas id="dlxOverview" aria-hidden="true" @pointerdown=${this.scrubOverview} @pointermove=${this.scrubOverview} @wheel=${this.onWheel}></canvas>
+        <input type="range" class="form-range" id="dlxScrub" aria-label="Move" min="0" max=${length} .value=${String(position)}
+          @input=${(e: Event) => this.jump(Number((e.target as HTMLInputElement).value))}>
+        <canvas id="dlxCloseUp" aria-hidden="true" @wheel=${this.onWheel} @pointerdown=${this.dragCloseUp} @pointermove=${this.dragCloseUp}
+          @pointerup=${this.dragCloseUp} @pointercancel=${this.dragCloseUp}></canvas>
+        <div class="dlx-position">
+          <button type="button" class="btn btn-sm btn-outline-primary" id="dlxBack" aria-label="One move back" ?disabled=${!position} @click=${() => this.jump(position - 1)}><i class="bi bi-chevron-left"></i></button>
+          <label>Move <input type="number" class="form-control form-control-sm" id="dlxGoto" min="0" max=${length} .value=${String(position)}
+            @change=${(e: Event) => this.jump(Number((e.target as HTMLInputElement).value))}></label>
+          <span>of <span id="dlxLength">${length}</span>${complete ? "" : " (the recording stops here)"}</span>
+          <button type="button" class="btn btn-sm btn-outline-primary" id="dlxForward" aria-label="One move forward" ?disabled=${this.done} @click=${() => this.jump(position + 1)}><i class="bi bi-chevron-right"></i></button>
+        </div>
+        <div class="dlx-events">
+          ${EVENTS.map(({ kind, label, title }) => {
+            const list = this.trace.events[kind];
+            const back = this.trace.eventFrom(kind, position, -1), next = this.trace.eventFrom(kind, position, 1);
+            const single = kind === "retreat" || kind === "solved";
+            return html`<div class="btn-group btn-group-sm" role="group" title=${title} data-event=${kind}>
+              ${single ? nothing : html`<button type="button" class="btn btn-outline-secondary dlx-previous" aria-label=${`Previous: ${label}`} ?disabled=${back === undefined} @click=${() => this.jump(back!)}><i class="bi bi-chevron-left"></i></button>`}
+              <button type="button" class="btn btn-outline-secondary dlx-next" ?disabled=${single ? !list.length : next === undefined} @click=${() => this.jump(single ? list[0] : next!)}>${label}${single ? nothing : html` <small>${list.length}</small>`}</button>
+            </div>`;
+          })}
+        </div>
+        <div class="dlx-legend">
+          ${(Object.keys(MOVE_NAMES) as Step["type"][]).map(type => html`<span><i style="background: ${MOVE_COLORS[type]}"></i>${MOVE_NAMES[type]}</span>`)}
+          <span>Scroll or drag the bars to walk through the moves; arrow keys work too.</span>
+        </div>
+      </section>`;
+  }
+
+  /** The algorithm itself: the line that is running, and the choices it is inside of. */
+  private algorithm() {
+    const m = this.matrix, position = this.trace.position, line = this.trace.lineOf(position);
+    const stack = this.trace.stack();
+    return html`
+      <section class="dlx-algorithm" id="dlxAlgorithm" aria-label="The algorithm, step by step">
+        <ol class="dlx-code">${PSEUDOCODE.map((text, i) => html`<li class=${position && i === line ? "now" : ""}>${text}</li>`)}</ol>
+        <div class="dlx-stack">
+          <h2 class="h6">Choices so far <small class="text-muted">depth ${this.trace.depthAt(position)}</small></h2>
+          ${stack.length ? nothing : html`<p class="small text-muted mb-0">None yet.</p>`}
+          <ol>${stack.map((choice, i) => html`
+            <li class="${i === stack.length - 1 ? "now" : ""} ${choice.rows.length > 1 ? "guess" : ""}">
+              <button type="button" class="dlx-column" title="Go to where this column was chosen" @click=${() => this.jump(choice.at)}>${m.columnName(choice.column)}</button>
+              <span class="dlx-rows">${choice.rows.map((row, k) => html`<span class=${k < choice.index || (k === choice.index && !choice.active) ? "tried" : k === choice.index ? "trying" : ""}>${m.optionName(row)}</span>`)}</span>
+            </li>`)}</ol>
+          <p class="small text-muted mb-0">Yellow: a guess, more than one row to try. Struck through: tried and taken out again.</p>
+        </div>
+      </section>`;
+  }
+
   /** The column and option the last move is about, to light them up. */
   private highlight(): { column?: number; row?: number; bad: boolean } {
-    const s = this.last;
+    const s = this.trace.move(this.trace.position);
     if (!s || s.type === "solved") return { bad: false };
     if (s.type === "place" || s.type === "remove") return { row: s.row, bad: s.type === "remove" };
     return { column: s.column, bad: s.type === "dead" || s.type === "uncover" };
@@ -256,26 +396,30 @@ export class DancingLinks extends PageElement {
             ${([4, 6, 9] as const).map(s => html`<button type="button" class="btn ${s === this.size ? "btn-primary" : "btn-outline-primary"}" id="dlxSize${s}" @click=${() => { this.size = s; this.newPuzzle(); }}>${s}×${s}</button>`)}
           </div>
           <button type="button" class="btn btn-sm btn-primary" id="dlxPlay" @click=${() => this.play()}><i class="bi ${this.playing ? "bi-pause-fill" : "bi-play-fill"}"></i> ${this.playing ? "Pause" : "Play"}</button>
-          <button type="button" class="btn btn-sm btn-outline-primary" id="dlxStep" ?disabled=${this.playing || this.done} @click=${() => this.advance(1)}><i class="bi bi-skip-forward-fill"></i> Step</button>
-          <button type="button" class="btn btn-sm btn-outline-secondary" id="dlxRestart" @click=${() => this.restart()}><i class="bi bi-arrow-counterclockwise"></i> Restart</button>
+          <button type="button" class="btn btn-sm btn-outline-primary" id="dlxStep" ?disabled=${this.playing || this.done} @click=${() => this.jump(this.trace.position + 1)}><i class="bi bi-skip-forward-fill"></i> Step</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" id="dlxRestart" @click=${() => this.jump(0)}><i class="bi bi-arrow-counterclockwise"></i> Restart</button>
           <button type="button" class="btn btn-sm btn-outline-secondary" id="dlxNew" @click=${() => this.newPuzzle()}>New puzzle</button>
           <button type="button" class="btn btn-sm btn-outline-secondary" id="dlxHard" @click=${() => this.hardPuzzle()}>Hard puzzle</button>
           <label class="dlx-speed">Speed <input type="range" class="form-range" id="dlxSpeed" min="0" max="100" .value=${String(position)}
             @input=${(e: Event) => (this.speed = SLOWEST * (FASTEST / SLOWEST) ** (Number((e.target as HTMLInputElement).value) / 100))}></label>
           <label class="form-check m-0"><input type="checkbox" class="form-check-input" id="dlxSmallest" .checked=${this.smallest}
             @change=${(e: Event) => { this.smallest = (e.target as HTMLInputElement).checked; this.restart(); }}> Fewest options first</label>
+          <label class="form-check m-0"><input type="checkbox" class="form-check-input" id="dlxFollow" .checked=${this.follow}
+            @change=${(e: Event) => (this.follow = (e.target as HTMLInputElement).checked)}> Follow the algorithm</label>
         </div>
-        <p class="dlx-message" id="dlxMessage" role="status">${this.message}</p>
+        ${this.timeline()}
+        <p class="dlx-message" id="dlxMessage" role="status">${this.message()}</p>
         <div class="dlx-stage">
           <div class="dlx-left">
             ${this.gridView()}
             <dl class="dlx-stats">
-              <dt>Moves</dt><dd id="dlxMoves">${this.moves}</dd>
-              <dt>Backtracks</dt><dd id="dlxBacktracks">${this.backtracks}</dd>
+              <dt>Moves</dt><dd id="dlxMoves">${this.trace.position}</dd>
+              <dt>Backtracks</dt><dd id="dlxBacktracks">${this.trace.backtracksAt(this.trace.position)}</dd>
               <dt>Constraints left</dt><dd id="dlxColumns">${this.columnsLeft()}</dd>
               <dt>Options left</dt><dd id="dlxRows">${this.rowsLeft()}</dd>
             </dl>
           </div>
+          ${this.follow ? this.algorithm() : nothing}
           <figure class="dlx-matrix">
             <figcaption>
               ${KIND_NAMES.map((name, i) => html`<span><i style="background: ${KIND_COLORS[i]}"></i>${name}</span>`)}

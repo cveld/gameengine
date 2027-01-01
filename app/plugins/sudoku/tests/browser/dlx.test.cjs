@@ -51,6 +51,81 @@ test("dancing links: a hard puzzle makes the search go back many times", { skip 
   await p.context().close();
 });
 
+test("dancing links: scrub the timeline, jump to what happens and follow the algorithm", { skip }, async () => {
+  for (const viewport of [{ width: 1100, height: 900 }, { width: 360, height: 700 }]) {
+    const p = await page({ viewport });
+    await p.goto(`${site.origin}/sudoku/dancing-links`);
+    await p.click("#dlxHard");
+    const moves = async () => Number(await p.textContent("#dlxMoves"));
+    const length = Number(await p.textContent("#dlxLength"));
+    assert.ok(length > 5000);
+    const start = await p.textContent("#dlxGrid");
+
+    // Scrubbing goes both ways.
+    await p.fill("#dlxScrub", "3000");
+    assert.equal(await moves(), 3000);
+    const there = await p.textContent("#dlxGrid");
+    const rows = await p.textContent("#dlxRows");
+    await p.fill("#dlxGoto", String(length));
+    await p.press("#dlxGoto", "Enter");
+    assert.match(await p.textContent("#dlxMessage"), /Solved/);
+    await p.fill("#dlxScrub", "3000");
+    assert.deepEqual([await p.textContent("#dlxGrid"), await p.textContent("#dlxRows")], [there, rows]);
+    await p.fill("#dlxScrub", "0");
+    assert.equal(await p.textContent("#dlxGrid"), start);
+
+    // A press on the overview, one notch of the wheel and the arrow keys.
+    const overview = await p.locator("#dlxOverview").boundingBox();
+    await p.mouse.click(overview.x + overview.width / 2, overview.y + overview.height / 2);
+    const half = await moves();
+    assert.ok(Math.abs(half - length / 2) < length / 50, `${half} of ${length}`);
+    const close = await p.locator("#dlxCloseUp").boundingBox();
+    await p.mouse.move(close.x + close.width / 2, close.y + close.height / 2);
+    await p.mouse.wheel(0, 100);
+    await p.waitForFunction(m => document.querySelector("#dlxMoves").textContent === m, String(half + 1));
+    await p.locator("body").click({ position: { x: 2, y: 2 } });
+    await p.keyboard.press("ArrowLeft");
+    assert.equal(await moves(), half);
+    // Pressing a bar right of the middle, and dragging the bars to the right (back in time).
+    await p.mouse.click(close.x + close.width / 2 + 35, close.y + 20);
+    assert.equal(await moves(), half + 5);
+    await p.mouse.move(close.x + close.width / 2, close.y + 20);
+    await p.mouse.down();
+    await p.mouse.move(close.x + close.width / 2 + 70, close.y + 20, { steps: 5 });
+    await p.mouse.up();
+    assert.equal(await moves(), half - 5);
+
+    // Jumping to events, with the algorithm and its stack alongside.
+    await p.check("#dlxFollow");
+    await p.fill("#dlxScrub", "0");
+    await p.click('[data-event="guess"] .dlx-next');
+    assert.match(await p.textContent(".dlx-code li.now"), /fewest rows/);
+    assert.ok(await p.locator(".dlx-stack li.now.guess").count());
+    await p.click('[data-event="dead"] .dlx-next');
+    assert.match(await p.textContent(".dlx-code li.now"), /dead end/);
+    assert.match(await p.textContent("#dlxMessage"), /Dead end/);
+    await p.click('[data-event="retreat"] .dlx-next');
+    assert.match(await p.textContent(".dlx-code li.now"), /remove r/);
+    assert.ok(await p.locator(".dlx-rows .tried").count());
+    await p.click('[data-event="solved"] .dlx-next');
+    assert.equal(await moves(), length);
+    await p.click('[data-event="guess"] .dlx-previous');
+    assert.ok(await moves() < length);
+    await p.click(".dlx-column >> nth=0");
+    assert.match(await p.textContent(".dlx-code li.now"), /fewest rows/);
+    assert.ok(await p.evaluate(w => document.documentElement.scrollWidth <= w, viewport.width), "no sideways scroll");
+    // The grid and the running line are on screen together.
+    await p.locator("#dlxGrid").scrollIntoViewIfNeeded();
+    const [grid, code] = [await p.locator("#dlxGrid").boundingBox(), await p.locator(".dlx-code").boundingBox()];
+    if (viewport.width > 800) assert.ok(code.x > grid.x + grid.width && Math.abs(code.y - grid.y) < 20, "the algorithm beside the grid");
+    if (process.env.DLX_SHOTS) {
+      await p.fill("#dlxScrub", String(Math.floor(length * 0.6)));
+      await p.screenshot({ path: `${process.env.DLX_SHOTS}/dlx-${viewport.width}.png`, fullPage: true });
+    }
+    await p.context().close();
+  }
+});
+
 test("dancing links: the room's menu links to it, and the way back returns to the room", { skip }, async () => {
   const p = await page({ viewport: { width: 390, height: 800 } });
   await p.goto(`${site.origin}/sudoku?room=DLXM`);

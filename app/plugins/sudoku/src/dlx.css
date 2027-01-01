@@ -21,3 +21,26 @@
 .dlx-matrix figcaption { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 4px; font-size: 0.8rem; }
 .dlx-matrix i { display: inline-block; width: 10px; height: 10px; margin-right: 4px; }
 .dlx-matrix canvas { display: block; width: 100%; height: max(420px, 70dvh); border: 1px solid #dee2e6; background: #fff; }
+.dlx-timeline { margin-top: 10px; }
+.dlx-timeline canvas { display: block; width: 100%; border: 1px solid #dee2e6; background: #fff; cursor: pointer; }
+#dlxOverview { height: 56px; touch-action: none; }
+#dlxCloseUp { height: 44px; touch-action: pan-y; cursor: ew-resize; }
+.dlx-position { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin-top: 6px; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.dlx-position label { display: flex; align-items: center; gap: 6px; }
+.dlx-position input { width: 7rem; }
+.dlx-events { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 6px; }
+.dlx-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 10px; margin-top: 4px; font-size: 0.75rem; color: #6c757d; }
+.dlx-legend i { display: inline-block; width: 8px; height: 8px; margin-right: 3px; }
+.dlx-algorithm { flex: 1 1 420px; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 24px; }
+.dlx-code { flex: 0 0 auto; max-width: 100%; list-style: none; margin: 0; padding: 6px 0; border: 1px solid #dee2e6; border-radius: 6px; background: #f8f9fa; font: 0.8rem/1.6 var(--bs-font-monospace, monospace); }
+.dlx-code li { white-space: pre; padding: 0 12px; }
+.dlx-code li.now { background: #ffe69c; font-weight: 700; }
+.dlx-stack { flex: 1 1 260px; min-width: 0; }
+.dlx-stack ol { max-height: 15rem; overflow: auto; margin-bottom: 4px; padding-left: 2.2em; font-size: 0.8rem; }
+.dlx-stack li { padding: 1px 4px; }
+.dlx-stack li.guess { background: #fff3cd; }
+.dlx-stack li.now { outline: 2px solid #0d6efd; outline-offset: -2px; }
+.dlx-column { border: 0; background: none; padding: 0; margin-right: 8px; font-weight: 700; text-decoration: underline dotted; }
+.dlx-rows span { display: inline-block; margin-right: 8px; color: #6c757d; }
+.dlx-rows span.trying { color: #0d6efd; font-weight: 700; }
+.dlx-rows span.tried { color: #dc3545; text-decoration: line-through; }

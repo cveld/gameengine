@@ -275,6 +275,16 @@ without going back once; **Hard puzzle** takes one of a few (`HARD_PUZZLES` in `
 left out). `dlx.ts` is the pure solver, a
 generator that reports every move; `dlx-view.ts` is the page. The game itself does not use it.
 
+**Timeline.** The whole search is recorded when a puzzle is loaded (`dlx-trace.ts`, at most a million moves)
+and every move plays forwards and backwards, since covering and uncovering are each other's inverse. The
+page has an overview of the run (depth, guesses, dead ends; press or drag), a slider, a close-up with one bar
+per move (drag, press, or scroll the wheel), a move number, arrow keys (Shift: 10 moves) and buttons to jump
+to guesses, dead ends, the longest way back and the solution (`dlx-timeline.ts` draws the two strips).
+
+**Follow the algorithm** shows the pseudocode with the line that is running, and the stack of choices: per
+level the column, its rows, the one being tried and the ones taken out again. Press a column to go back to
+the move where it was chosen.
+
 ## Code
 
 | File | Contents |

@@ -61,6 +61,7 @@ export class Dlx {
       this.right[c] = c === this.columns ? 0 : c + 1;
       this.up[c] = this.down[c] = this.column[c] = c;
       this.count[c] = 0;
+      this.covered[c] = false;
     }
     for (let cell = 0; cell < cells; cell++) {
       const r = Math.floor(cell / size), col = cell % size;
