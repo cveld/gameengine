@@ -275,11 +275,15 @@ without going back once; **Hard puzzle** takes one of a few (`HARD_PUZZLES` in `
 left out). `dlx.ts` is the pure solver, a
 generator that reports every move; `dlx-view.ts` is the page. The game itself does not use it.
 
-**Timeline.** The whole search is recorded when a puzzle is loaded (`dlx-trace.ts`, at most a million moves)
+**Timeline.** The whole search is recorded when a puzzle is loaded (`dlx-trace.ts`, at most a million moves,
+in small pieces so that the page stays usable, with a progress bar while it lasts)
 and every move plays forwards and backwards, since covering and uncovering are each other's inverse. The
 page has an overview of the run (depth, guesses, dead ends; press or drag), a slider, a close-up with one bar
 per move (drag, press, or scroll the wheel), a move number, arrow keys (Shift: 10 moves) and buttons to jump
 to guesses, dead ends, the longest way back and the solution (`dlx-timeline.ts` draws the two strips).
+
+A move about a constraint ("3 in column 5") lights up that row, column, box or cell on the grid, with the
+digits that can still go there drawn faintly, and its column in the matrix.
 
 **Follow the algorithm** shows the pseudocode with the line that is running, and the stack of choices: per
 level the column, its rows, the one being tried and the ones taken out again. Press a column to go back to

@@ -40,9 +40,10 @@ export class Trace {
   /** The matrix as it is after `position` moves. */
   readonly matrix: Dlx;
   position = 0;
-  readonly length: number;
-  /** False when the recording stopped at the limit, before the search was over. */
-  readonly complete: boolean;
+  /** The moves recorded so far. */
+  length = 0;
+  /** The search is over (solved or not), and all of it is recorded. */
+  complete = false;
   /** Positions worth jumping to, in order. "retreat" is where the longest way back starts. */
   readonly events: Record<EventKind, number[]> = { guess: [], dead: [], retreat: [], solved: [] };
   maxDepth = 0;
@@ -55,65 +56,94 @@ export class Trace {
   private readonly depths: Uint8Array;
   private readonly removed: Int32Array;
 
-  constructor(grid: Grid, givens: readonly number[], smallest: boolean, limit = MAX_MOVES) {
+  /** The search that is being recorded, on a matrix of its own. */
+  private readonly work: Dlx;
+  private readonly run: Generator<Step, boolean>;
+  private readonly ids = new Map<Choice, number>();
+  private top?: Choice;
+  private topId = 0;
+  private depth = 0;
+  /** The way back that is going on, and the longest one: where it started and how many rows it took out. */
+  private retreat = { at: 0, rows: 0 };
+  private longest = 1;
+
+  constructor(grid: Grid, givens: readonly number[], smallest: boolean, private readonly limit = MAX_MOVES) {
     this.matrix = new Dlx(grid);
     this.matrix.give(givens);
-    const work = new Dlx(grid);
-    work.give(givens);
-    const types = new Uint8Array(limit), args = new Uint16Array(limit), choiceIds = new Int32Array(limit);
-    const depths = new Uint8Array(limit + 1), removed = new Int32Array(limit + 1);
-    let top: Choice | undefined, topId = 0, depth = 0, n = 0;
-    const ids = new Map<Choice, number>();
-    const enter = (choice: Choice) => {
-      top = choice;
-      topId = this.choices.push(choice) - 1;
-      ids.set(choice, topId);
-    };
-    // The way back that is going on: where it started and how many rows it took out.
-    let retreat = { at: 0, rows: 0 }, longest = { at: 0, rows: 1 };
-    const run = work.search(smallest);
-    let next = run.next();
-    for (; !next.done && n < limit; next = run.next()) {
-      const step = next.value, at = n + 1;
-      let pop = false;
-      if (step.type === "choose") {
-        const rows: number[] = [];
-        for (let i = work.down[step.column]; i !== step.column; i = work.down[i]) rows.push(work.row[i]);
-        enter({ column: step.column, rows, index: -1, active: false, at, parent: top });
-        if (rows.length > 1) this.events.guess.push(at);
-      } else if (step.type === "place") {
-        enter({ ...top!, index: top!.index + 1, active: true });
-        depth++;
-        retreat = { at: 0, rows: 0 };
-      } else if (step.type === "remove") {
-        enter({ ...top!, active: false });
-        depth--;
-        if (!retreat.rows) retreat.at = at;
-        if (++retreat.rows > longest.rows) longest = { at: retreat.at, rows: retreat.rows };
-      } else if (step.type === "dead") this.events.dead.push(at);
-      else if (step.type === "solved") this.events.solved.push(at);
-      else if (step.type === "uncover") pop = step.column === top!.column;
-      types[n] = TYPES.indexOf(step.type);
-      args[n] = step.type === "place" || step.type === "remove" ? step.row : step.type === "solved" ? 0 : step.column;
-      choiceIds[n] = topId;
-      // The last uncover of a level: what follows belongs to the level above.
-      if (pop) {
-        top = top!.parent;
-        topId = top ? ids.get(top)! : 0;
+    this.work = new Dlx(grid);
+    this.work.give(givens);
+    this.run = this.work.search(smallest);
+    this.types = new Uint8Array(limit);
+    this.args = new Uint16Array(limit);
+    this.choiceIds = new Int32Array(limit);
+    this.depths = new Uint8Array(limit + 1);
+    this.removed = new Int32Array(limit + 1);
+  }
+
+  /** There is nothing more to record: the search is over, or the recording is full. */
+  get finished(): boolean {
+    return this.complete || this.length >= this.limit;
+  }
+
+  /**
+   * Records more of the search, for about `budget` milliseconds (all of it without one), so that a page
+   * stays responsive during a long search. Returns `finished`.
+   */
+  record(budget = Infinity): boolean {
+    const until = performance.now() + budget;
+    while (!this.finished) {
+      // Reading the clock after every move would take longer than the move.
+      for (let i = 0; i < 500 && !this.finished; i++) {
+        const next = this.run.next();
+        if (next.done) this.complete = true;
+        else this.add(next.value);
       }
-      n++;
-      depths[n] = depth;
-      removed[n] = removed[n - 1] + (step.type === "remove" ? 1 : 0);
-      if (depth > this.maxDepth) this.maxDepth = depth;
+      if (performance.now() >= until) break;
     }
-    if (longest.at) this.events.retreat.push(longest.at);
-    this.length = n;
-    this.complete = !!next.done;
-    this.types = types.slice(0, n);
-    this.args = args.slice(0, n);
-    this.choiceIds = choiceIds.slice(0, n);
-    this.depths = depths.slice(0, n + 1);
-    this.removed = removed.slice(0, n + 1);
+    return this.finished;
+  }
+
+  private enter(choice: Choice): void {
+    this.top = choice;
+    this.topId = this.choices.push(choice) - 1;
+    this.ids.set(choice, this.topId);
+  }
+
+  private add(step: Step): void {
+    const n = this.length, at = n + 1, work = this.work;
+    let pop = false;
+    if (step.type === "choose") {
+      const rows: number[] = [];
+      for (let i = work.down[step.column]; i !== step.column; i = work.down[i]) rows.push(work.row[i]);
+      this.enter({ column: step.column, rows, index: -1, active: false, at, parent: this.top });
+      if (rows.length > 1) this.events.guess.push(at);
+    } else if (step.type === "place") {
+      this.enter({ ...this.top!, index: this.top!.index + 1, active: true });
+      this.depth++;
+      this.retreat = { at: 0, rows: 0 };
+    } else if (step.type === "remove") {
+      this.enter({ ...this.top!, active: false });
+      this.depth--;
+      if (!this.retreat.rows) this.retreat.at = at;
+      if (++this.retreat.rows > this.longest) {
+        this.longest = this.retreat.rows;
+        this.events.retreat[0] = this.retreat.at;
+      }
+    } else if (step.type === "dead") this.events.dead.push(at);
+    else if (step.type === "solved") this.events.solved.push(at);
+    else if (step.type === "uncover") pop = step.column === this.top!.column;
+    this.types[n] = TYPES.indexOf(step.type);
+    this.args[n] = step.type === "place" || step.type === "remove" ? step.row : step.type === "solved" ? 0 : step.column;
+    this.choiceIds[n] = this.topId;
+    // The last uncover of a level: what follows belongs to the level above.
+    if (pop) {
+      this.top = this.top!.parent;
+      this.topId = this.top ? this.ids.get(this.top)! : 0;
+    }
+    this.length = at;
+    this.depths[at] = this.depth;
+    this.removed[at] = this.removed[n] + (step.type === "remove" ? 1 : 0);
+    if (this.depth > this.maxDepth) this.maxDepth = this.depth;
   }
 
   /** The move that leads to `position` (1 is the first). */

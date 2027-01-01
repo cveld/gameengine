@@ -95,6 +95,13 @@ test("dancing links: scrub the timeline, jump to what happens and follow the alg
     await p.mouse.up();
     assert.equal(await moves(), half - 5);
 
+    // A move about a constraint lights up its part of the grid.
+    await p.fill("#dlxScrub", "0");
+    await p.click("#dlxForward");
+    const about = (await p.textContent("#dlxMessage")).match(/"(.*)"/)[1];
+    assert.equal(await p.locator("#dlxGrid > div.unit").count(), /^cell/.test(about) ? 1 : 9, about);
+    assert.ok(await p.locator("#dlxGrid .ghost").count(), "and shows where it can still go");
+
     // Jumping to events, with the algorithm and its stack alongside.
     await p.check("#dlxFollow");
     await p.fill("#dlxScrub", "0");
@@ -124,6 +131,21 @@ test("dancing links: scrub the timeline, jump to what happens and follow the alg
     }
     await p.context().close();
   }
+});
+
+test("dancing links: a long search is worked out in pieces, visibly, and the page stays usable", { skip }, async () => {
+  const p = await page({ viewport: { width: 360, height: 700 } });
+  await p.goto(`${site.origin}/sudoku/dancing-links`);
+  await p.click("#dlxHard");
+  await p.uncheck("#dlxSmallest");
+  await p.waitForSelector("#dlxRecording");
+  await p.click("#dlxStep");
+  assert.equal(await p.textContent("#dlxMoves"), "1");
+  assert.ok(await p.locator("#dlxRecording").count(), "still working while the step was made");
+  await p.waitForSelector("#dlxRecording", { state: "detached", timeout: 60000 });
+  assert.equal(await p.textContent("#dlxLength"), "1000000");
+  assert.equal(await p.textContent("#dlxMoves"), "1", "stays where we were");
+  await p.context().close();
 });
 
 test("dancing links: the room's menu links to it, and the way back returns to the room", { skip }, async () => {

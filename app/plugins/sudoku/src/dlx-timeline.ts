@@ -26,17 +26,17 @@ function prepare(canvas: HTMLCanvasElement): { ctx: CanvasRenderingContext2D; wi
 }
 
 /** The deepest the search gets in each pixel column; computed once per recording and width. */
-const profiles = new WeakMap<Trace, number[]>();
+const profiles = new WeakMap<Trace, { length: number; depths: number[] }>();
 
 function profile(trace: Trace, width: number): number[] {
-  let out = profiles.get(trace);
-  if (out?.length === width) return out;
-  out = Array<number>(width).fill(0);
+  const known = profiles.get(trace);
+  if (known?.length === trace.length && known.depths.length === width) return known.depths;
+  const out = Array<number>(width).fill(0);
   for (let p = 0; p <= trace.length; p++) {
     const x = Math.min(width - 1, Math.floor((p / Math.max(1, trace.length)) * width));
     out[x] = Math.max(out[x], trace.depthAt(p));
   }
-  profiles.set(trace, out);
+  profiles.set(trace, { length: trace.length, depths: out });
   return out;
 }
 

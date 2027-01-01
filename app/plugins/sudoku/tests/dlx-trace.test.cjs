@@ -11,9 +11,14 @@ const { Dlx, GRIDS, HARD_PUZZLES, readPuzzle } = load(src("dlx.ts"));
 const { Trace, PSEUDOCODE } = load(src("dlx-trace.ts"));
 const state = m => JSON.stringify([m.left, m.right, m.up, m.down, m.count, m.hidden, m.covered, m.chosen]);
 const grid = GRIDS[9], givens = readPuzzle(HARD_PUZZLES[0]).values;
+const record = (limit) => {
+  const trace = new Trace(grid, givens, true, limit);
+  trace.record();
+  return trace;
+};
 
 test("seeking gives the state the search itself is in, from either side", () => {
-  const trace = new Trace(grid, givens, true);
+  const trace = record();
   const live = new Dlx(grid);
   live.give(givens);
   const states = [state(live)], steps = [];
@@ -34,7 +39,7 @@ test("seeking gives the state the search itself is in, from either side", () => 
 });
 
 test("the stack, the pseudocode line and the events follow the search", () => {
-  const trace = new Trace(grid, givens, true);
+  const trace = record();
   for (let p = 1; p <= trace.length; p++) {
     trace.seek(p);
     const step = trace.move(p), stack = trace.stack();
@@ -57,9 +62,29 @@ test("the stack, the pseudocode line and the events follow the search", () => {
 });
 
 test("a search longer than the limit is recorded up to there", () => {
-  const trace = new Trace(grid, givens, true, 100);
+  const trace = record(100);
   assert.equal(trace.length, 100);
   assert.ok(!trace.complete);
   trace.seek(1e9);
   assert.equal(trace.position, 100);
+});
+
+test("recording in pieces gives the same as in one go", () => {
+  const whole = record(), parts = new Trace(grid, givens, true);
+  assert.equal(parts.length, 0);
+  let pieces = 0;
+  while (!parts.record(0)) {
+    pieces++;
+    assert.equal(parts.length, pieces * 500);
+    assert.ok(!parts.complete);
+    // What is there can be looked at, while the rest is still to come.
+    parts.seek(parts.length);
+    parts.seek(0);
+  }
+  assert.ok(pieces > 5);
+  assert.equal(parts.length, whole.length);
+  assert.deepEqual(parts.events, whole.events);
+  parts.seek(whole.length);
+  whole.seek(whole.length);
+  assert.equal(state(parts.matrix), state(whole.matrix));
 });

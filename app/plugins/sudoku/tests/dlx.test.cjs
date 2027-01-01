@@ -18,6 +18,20 @@ test("the matrix has a column per constraint and four ones per option", () => {
   assert.ok(m.count.slice(1, 325).every(n => n === 9));
 });
 
+test("a column knows what it is about on the grid", () => {
+  const m = new Dlx(GRIDS[9]);
+  const head = name => Array.from({ length: m.columns }, (_, i) => i + 1).find(c => m.columnName(c) === name);
+  const column = head("3 in column 5"), about = m.constraint(column);
+  assert.equal(about.kind, 2);
+  assert.deepEqual(about.cells, [4, 13, 22, 31, 40, 49, 58, 67, 76]);
+  assert.ok(about.options.length === 9 && about.options.every(o => o.digit === 3 && about.cells.includes(o.cell)));
+  // A covered column still knows where its digit could go.
+  m.cover(column);
+  assert.equal(m.constraint(column).options.length, 9);
+  assert.deepEqual(m.constraint(head("3 in box 5")).cells, [30, 31, 32, 39, 40, 41, 48, 49, 50]);
+  assert.deepEqual(m.constraint(head("cell r2c3 is filled")).cells, [11]);
+});
+
 test("uncovering restores every link", () => {
   const m = new Dlx(GRIDS[4]), before = links(m);
   for (const c of [1, 20, 40]) m.cover(c);

@@ -101,6 +101,22 @@ export class Dlx {
     return kind === 0 ? `cell r${a}c${b} is filled` : `${b} in ${["row", "column", "box"][kind - 1]} ${a}`;
   }
 
+  /**
+   * What a column is about on the grid: its kind (0 cell, 1 row, 2 column, 3 box), the cells it looks at,
+   * and the options of the column as it was when last covered or now.
+   */
+  constraint(head: number): { kind: number; cells: number[]; options: Option[] } {
+    const { size, boxRows, boxCols } = this.grid, count = size * size, c = head - 1;
+    const kind = Math.floor(c / count), unit = Math.floor((c % count) / size);
+    const cells = Array.from({ length: count }, (_, cell) => cell).filter(cell => {
+      const r = Math.floor(cell / size), col = cell % size;
+      return kind === 0 ? cell === c : unit === (kind === 1 ? r : kind === 2 ? col : Math.floor(r / boxRows) * (size / boxCols) + Math.floor(col / boxCols));
+    });
+    const options: Option[] = [];
+    for (let i = this.down[head]; i !== head; i = this.down[i]) options.push(this.options[this.row[i]]);
+    return { kind, cells, options };
+  }
+
   optionName(row: number): string {
     const { cell, digit } = this.options[row], { size } = this.grid;
     return `r${Math.floor(cell / size) + 1}c${(cell % size) + 1} = ${digit}`;

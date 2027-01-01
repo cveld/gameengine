@@ -5,7 +5,7 @@ import { customElement, query, state } from "lit/decorators.js";
 import { PageElement } from "@/engine/element";
 import { GRIDS, HARD_PUZZLES, readPuzzle, smallPuzzle, type Dlx, type Step } from "./dlx";
 import { BAR, drawCloseUp, drawOverview, MOVE_COLORS, MOVE_NAMES } from "./dlx-timeline";
-import { PSEUDOCODE, Trace, type EventKind } from "./dlx-trace";
+import { MAX_MOVES, PSEUDOCODE, Trace, type EventKind } from "./dlx-trace";
 import { generatePuzzle } from "./sudoku.logic";
 import "./dlx.css";
 
@@ -45,6 +45,8 @@ export class DancingLinks extends PageElement {
   /** Which of the hard puzzles comes next. */
   private hard = 0;
   private raf = 0;
+  /** The next piece of the recording that is still to be made. */
+  private recorder?: number;
   private owed = 0;
   private previous = 0;
   /** Wheel and drag distances that have not amounted to a move yet. */
@@ -60,7 +62,7 @@ export class DancingLinks extends PageElement {
   }
 
   private get done(): boolean {
-    return this.trace.position >= this.trace.length;
+    return this.trace.finished && this.trace.position >= this.trace.length;
   }
 
   override connectedCallback(): void {
@@ -70,6 +72,7 @@ export class DancingLinks extends PageElement {
     window.addEventListener("keydown", this.onKey);
     this.track(() => window.removeEventListener("keydown", this.onKey));
     this.track(() => cancelAnimationFrame(this.raf));
+    this.track(() => window.clearTimeout(this.recorder));
     this.takeOver();
   }
 
@@ -117,10 +120,17 @@ export class DancingLinks extends PageElement {
   /** Records the search of the puzzle from scratch and goes to its start. */
   private restart(): void {
     this.pause();
+    window.clearTimeout(this.recorder);
     this.trace = new Trace(GRIDS[this.size], this.givens, this.smallest);
     this.note = "";
-    this.frame++;
+    this.record();
   }
+
+  /** Works out the search in small pieces: the page stays usable and shows how far it is. */
+  private record = () => {
+    if (!this.trace.record(25)) this.recorder = window.setTimeout(this.record);
+    this.frame++;
+  };
 
   private columnsLeft(): number {
     let n = 0;
@@ -243,9 +253,15 @@ export class DancingLinks extends PageElement {
   }
 
   private timeline() {
-    const { position, length, complete } = this.trace;
+    const { position, length, complete, finished } = this.trace;
     return html`
       <section class="dlx-timeline" aria-label="Timeline">
+        ${finished ? nothing : html`
+          <div class="dlx-recording" id="dlxRecording" role="status">
+            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            <span>Working out the search: <strong>${length.toLocaleString("en")}</strong> moves so far. You can already drag.</span>
+            <div class="progress" aria-hidden="true"><div class="progress-bar progress-bar-striped progress-bar-animated" style="width: ${Math.round((100 * length) / MAX_MOVES)}%"></div></div>
+          </div>`}
         <canvas id="dlxOverview" aria-hidden="true" @pointerdown=${this.scrubOverview} @pointermove=${this.scrubOverview} @wheel=${this.onWheel}></canvas>
         <input type="range" class="form-range" id="dlxScrub" aria-label="Move" min="0" max=${length} .value=${String(position)}
           @input=${(e: Event) => this.jump(Number((e.target as HTMLInputElement).value))}>
@@ -255,7 +271,7 @@ export class DancingLinks extends PageElement {
           <button type="button" class="btn btn-sm btn-outline-primary" id="dlxBack" aria-label="One move back" ?disabled=${!position} @click=${() => this.jump(position - 1)}><i class="bi bi-chevron-left"></i></button>
           <label>Move <input type="number" class="form-control form-control-sm" id="dlxGoto" min="0" max=${length} .value=${String(position)}
             @change=${(e: Event) => this.jump(Number((e.target as HTMLInputElement).value))}></label>
-          <span>of <span id="dlxLength">${length}</span>${complete ? "" : " (the recording stops here)"}</span>
+          <span>of <span id="dlxLength">${length}</span>${complete ? "" : finished ? " (the recording stops here)" : "…"}</span>
           <button type="button" class="btn btn-sm btn-outline-primary" id="dlxForward" aria-label="One move forward" ?disabled=${this.done} @click=${() => this.jump(position + 1)}><i class="bi bi-chevron-right"></i></button>
         </div>
         <div class="dlx-events">
@@ -335,7 +351,13 @@ export class DancingLinks extends PageElement {
     for (const row of chosen) ctx.fillRect(0, header + row * dy, width, Math.max(1, dy));
     ctx.fillStyle = light.bad ? "rgba(220, 53, 69, 0.45)" : "rgba(13, 202, 240, 0.5)";
     if (light.row !== undefined) ctx.fillRect(0, header + light.row * dy, width, Math.max(2, dy));
-    if (light.column !== undefined) ctx.fillRect((light.column - 1) * dx, 0, Math.max(2, dx), height);
+    if (light.column !== undefined) {
+      const band = Math.max(5, dx), left = x(light.column) - band / 2;
+      ctx.fillRect(left, 0, band, height);
+      ctx.strokeStyle = KIND_COLORS[kind(light.column)];
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(left, 0.75, band, height - 1.5);
+    }
 
     // The links, while there is room to tell them apart.
     if (cols <= 64) {
@@ -374,10 +396,16 @@ export class DancingLinks extends PageElement {
     const values = this.matrix.values();
     const light = this.highlight();
     const lit = light.row === undefined ? undefined : this.matrix.options[light.row].cell;
+    // A move about a constraint: its row, column, box or cell, with faintly where the digit can go.
+    const about = light.column === undefined ? undefined : this.matrix.constraint(light.column);
+    const dead = this.trace.typeAt(this.trace.position) === "dead";
+    const color = about && (dead ? "#dc3545" : KIND_COLORS[about.kind]);
     return html`<div class="dlx-grid" id="dlxGrid" style="--n: ${size}">
       ${values.map((v, cell) => {
         const r = Math.floor(cell / size), c = cell % size;
-        return html`<div data-cell=${cell} class="${this.entered.has(cell) ? "entered" : this.givens[cell] ? "given" : v ? "placed" : ""} ${cell === lit ? (light.bad ? "bad" : "lit") : ""} ${c % boxCols === 0 && c ? "box-left" : ""} ${r % boxRows === 0 && r ? "box-top" : ""}">${v || ""}</div>`;
+        const unit = !!about && about.cells.includes(cell);
+        const ghosts = unit && !v ? about.options.filter(o => o.cell === cell).map(o => o.digit) : [];
+        return html`<div data-cell=${cell} style=${unit ? `--unit: ${color}` : nothing} class="${this.entered.has(cell) ? "entered" : this.givens[cell] ? "given" : v ? "placed" : ""} ${cell === lit ? (light.bad ? "bad" : "lit") : ""} ${unit ? "unit" : ""} ${c % boxCols === 0 && c ? "box-left" : ""} ${r % boxRows === 0 && r ? "box-top" : ""}">${v || (ghosts.length ? html`<span class="ghost ${ghosts.length > 1 ? "many" : ""}">${ghosts.join(ghosts.length > 4 ? "" : " ")}</span>` : "")}</div>`;
       })}
     </div>`;
   }
