@@ -141,6 +141,28 @@ test("sudoku: a link to a puzzle opens it elsewhere, without or with the digits 
   for (const p of [a, b]) await p.context().close();
 });
 
+test("sudoku: a link with the givens of a puzzle from elsewhere opens it, also for who joins the room", { skip }, async () => {
+  const board = p => p.evaluate(() => document.querySelector("sudoku-game").sudoku.round.values().join(""));
+  const givens = "000080000080200300004005207015030800040000090006070520108500600009006070000040000";
+  const a = await page({ viewport: { width: 390, height: 800 } });
+  await a.goto(`${site.origin}/sudoku?puzzle=${givens}`);
+  await a.fill("#sudokuName", "Ann");
+  await a.click("#sudokuLinkedOpen");
+  await a.waitForSelector(".sdk-board");
+  assert.equal(await board(a), givens);
+  await a.reload();
+  await a.waitForSelector(".sdk-board");
+  assert.equal(await board(a), givens, "kept after a reload");
+
+  const b = await page({ viewport: { width: 390, height: 800 } });
+  await b.goto(a.url());
+  await b.fill("#sudokuName", "Bob");
+  await b.click("#sudokuJoin");
+  await enterRoom(b);
+  assert.equal(await board(b), givens);
+  for (const p of [a, b]) await p.context().close();
+});
+
 test("sudoku: the room clock stands still while the app is out of sight or closed", { skip }, async () => {
   const a = await page({ viewport: { width: 1100, height: 900 } });
   await a.goto(`${site.origin}/sudoku?room=IDLE`);

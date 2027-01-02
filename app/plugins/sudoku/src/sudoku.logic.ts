@@ -221,6 +221,20 @@ export function generatePuzzle(seed: number, difficulty: Difficulty, size: Size 
   return { givens, solution };
 }
 
+/**
+ * A puzzle that was not generated here, as one digit per cell (0: empty). Undefined unless it has exactly
+ * one solution.
+ */
+export function customPuzzle(text: string, size: Size): Puzzle | undefined {
+  const geo = geometry(size);
+  if (text.length !== geo.cells || ![...text].every(c => c >= "0" && c <= String(size))) return undefined;
+  const givens = [...text].map(Number);
+  // No grid with fewer givens has only one solution, and searching a nearly empty one takes long.
+  if (givens.filter(d => d).length < (size === 9 ? 17 : 8)) return undefined;
+  const found = runSearch(givens, 2, undefined, geo);
+  return found.count === 1 ? { givens, solution: found.solution! } : undefined;
+}
+
 // --- Shared round state -------------------------------------------------------
 
 export interface RoundId {
@@ -314,9 +328,10 @@ export class Round {
 
   readonly geo: Geometry;
 
-  constructor(readonly n: number, readonly seed: number, readonly difficulty: Difficulty, readonly mode: RuleMode = "check", readonly size: Size = 9) {
+  /** `givens`: the digits of a puzzle of one's own (see `customPuzzle`), instead of one generated from the seed. */
+  constructor(readonly n: number, readonly seed: number, readonly difficulty: Difficulty, readonly mode: RuleMode = "check", readonly size: Size = 9, givens?: string) {
     this.geo = geometry(size);
-    this.puzzle = generatePuzzle(seed, difficulty, size);
+    this.puzzle = (givens && customPuzzle(givens, size)) || generatePuzzle(seed, difficulty, size);
   }
 
   /** Number of cells (36 or 81). */

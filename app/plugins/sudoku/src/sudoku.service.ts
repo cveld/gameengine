@@ -727,14 +727,14 @@ export class SudokuService {
     if (!this.room || !spec) return undefined;
     return {
       code: this.room, host: this.name, size: spec.size, start: spec.start, seriesTotal: spec.seriesTotal, seriesIndex: spec.seriesIndex,
-      difficulty: spec.difficulty, mode: spec.mode, players: this.members.length, phase: this.phase, ...(spec.turns ? { turns: true } : {}),
+      difficulty: spec.difficulty, mode: spec.mode, players: this.members.length, phase: this.phase, ...(spec.turns ? { turns: true } : {}), ...(spec.givens ? { own: true } : {}),
       open: spec.start === "free" || this.phase === "waiting"
     };
   }
 
   private lobbyKey(): string {
     const g = this.lobbyGame();
-    return g ? [g.players, g.phase, g.seriesIndex, g.open, g.host, g.size, g.seriesTotal, g.start, g.difficulty, g.mode, g.turns].join() : "";
+    return g ? [g.players, g.phase, g.seriesIndex, g.open, g.host, g.size, g.seriesTotal, g.start, g.difficulty, g.mode, g.turns, g.own].join() : "";
   }
 
   private announceLobby() {

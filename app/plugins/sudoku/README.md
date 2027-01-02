@@ -221,6 +221,10 @@ notes stay private). The link is `/sudoku?puzzle=9-medium-<seed>[&mode=free][&fi
 Opening it creates a new room with that puzzle as a single, join-anytime game. The digits that came along
 belong to nobody (`SHARED_BY`): gray, and no points.
 
+A puzzle from elsewhere (a newspaper, a video) is linked with its givens: `/sudoku?puzzle=<81 digits, 0 for
+empty>` (36 digits for 6×6). It must have exactly one solution, otherwise the link is ignored. The game calls it
+*Own puzzle*; the spec carries the digits (`givens`) to everybody in the room and into the saved session.
+
 ### The room clock
 
 The puzzle on the shared board has a clock (the chip with the clock icon in the strip, `#sudokuRoomClock`, and

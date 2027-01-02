@@ -8,6 +8,7 @@ const load = require("../../../tests/helpers/load-typescript.cjs");
 
 const { puzzleQuery, parsePuzzleLink } = load(path.join(__dirname, "..", "src", "sudoku.link.ts"));
 const { roundFromSpec, firstSpec } = load(path.join(__dirname, "..", "src", "sudoku.series.ts"));
+const { cleanSpec } = load(path.join(__dirname, "..", "src", "sudoku.wire.ts"));
 const parse = query => parsePuzzleLink(new URLSearchParams(query));
 
 test("a link gives the same puzzle, on its own, with the digits that were filled in", () => {
@@ -31,4 +32,20 @@ test("nonsense in a link is ignored", () => {
     assert.equal(parse(query), undefined, query);
   }
   for (const filled of ["123", "7".repeat(36), "x".repeat(36)]) assert.equal(parse(`puzzle=6-easy-1&filled=${filled}`).filled, undefined, filled);
+});
+
+test("a puzzle from elsewhere is linked with its givens, and the room can pass it on", () => {
+  const givens = "000080000080200300004005207015030800040000090006070520108500600009006070000040000";
+  const { spec } = parse(`puzzle=${givens}`);
+  assert.deepEqual([spec.size, spec.givens], [9, givens]);
+  const round = roundFromSpec(spec);
+  assert.equal(round.puzzle.givens.join(""), givens);
+  assert.equal(round.puzzle.solution.join(""), "321789456587264319964315287715932864243658791896471523178593642439826175652147938");
+  assert.equal(puzzleQuery(spec), `puzzle=${givens}`);
+  assert.deepEqual(cleanSpec(JSON.parse(JSON.stringify(spec))), spec);
+
+  for (const bad of ["0".repeat(81), "1".repeat(81), `0${givens.slice(1, 80)}`, givens.replace("8", "0").replace("4", "0").replace(/[1-9]/g, (d, i) => (i < 40 ? "0" : d))]) {
+    assert.equal(parse(`puzzle=${bad}`), undefined, bad);
+    if (bad.length === 81) assert.equal(cleanSpec({ ...spec, givens: bad }), undefined, bad);
+  }
 });

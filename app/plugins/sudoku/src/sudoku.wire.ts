@@ -2,7 +2,7 @@
 // arrives from another client (or from localStorage) goes through these
 // cleaners before it is used.
 import { parsePuzzleId } from "./sudoku.race";
-import { CELLS, isDifficulty, isRuleMode, isSize, type RoundId, type Snapshot } from "./sudoku.logic";
+import { CELLS, customPuzzle, isDifficulty, isRuleMode, isSize, type RoundId, type Snapshot } from "./sudoku.logic";
 import {
   isPhase, isSeriesLength, isStartMode, type Phase, type Results, type RoundSpec
 } from "./sudoku.series";
@@ -95,6 +95,8 @@ export interface LobbyGame {
   players: number;
   phase: string;
   turns?: boolean;
+  /** A puzzle with givens of its own: the difficulty means nothing. */
+  own?: boolean;
   /** Can a newcomer still join? */
   open: boolean;
 }
@@ -128,7 +130,8 @@ export function cleanSpec(value: unknown): RoundSpec | undefined {
   const seriesIndex = v.seriesIndex ?? 1;
   const seriesSeed = v.seriesSeed ?? id.seed;
   if (!isInt(seriesIndex) || seriesIndex < 1 || seriesIndex > seriesTotal || !isInt(seriesSeed) || seriesSeed < 0 || seriesSeed > 0xffffffff) return undefined;
-  return { ...id, difficulty, mode, size, start, seriesTotal, seriesIndex, seriesSeed, ...(v.turns === true ? { turns: true, ...(v.opening === true ? { opening: true } : {}), ...(isInt(v.first) && v.first >= 0 && v.first <= 1e6 ? { first: v.first } : {}) } : {}) };
+  if (v.givens !== undefined && (typeof v.givens !== "string" || !customPuzzle(v.givens, size))) return undefined;
+  return { ...id, difficulty, mode, size, start, seriesTotal, seriesIndex, seriesSeed, ...(v.givens ? { givens: v.givens } : {}), ...(v.turns === true ? { turns: true, ...(v.opening === true ? { opening: true } : {}), ...(isInt(v.first) && v.first >= 0 && v.first <= 1e6 ? { first: v.first } : {}) } : {}) };
 }
 
 /** A snapshot with its arrays capped; undefined when it is not shaped like one. */
@@ -177,7 +180,7 @@ export function cleanLobbyGame(value: unknown): LobbyGame | undefined {
   if (!isDifficulty(g.difficulty) || !isRuleMode(g.mode) || !isInt(g.players) || g.players < 0 || g.players > 99 || !isPhase(g.phase)) return undefined;
   return {
     code: g.code, host: g.host.trim().substring(0, MAX_NAME_LENGTH) || "Player", size: g.size, start: g.start, seriesTotal: g.seriesTotal,
-    seriesIndex: g.seriesIndex, difficulty: g.difficulty, mode: g.mode, players: g.players, phase: g.phase, open: g.open === true, ...(g.turns === true ? { turns: true } : {})
+    seriesIndex: g.seriesIndex, difficulty: g.difficulty, mode: g.mode, players: g.players, phase: g.phase, open: g.open === true, ...(g.turns === true ? { turns: true } : {}), ...(g.own === true ? { own: true } : {})
   };
 }
 

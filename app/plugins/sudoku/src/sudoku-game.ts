@@ -33,6 +33,8 @@ const START_LABEL: Record<StartMode, string> = { free: "Join anytime", together:
 const seriesLabel = (total: number) => (total === 1 ? "1 puzzle" : `Series of ${total}`);
 const sizeLabel = (size: number) => `${size}×${size}`;
 const titleCase = (s: string) => s[0].toUpperCase() + s.slice(1);
+/** The difficulty of a game, or that its puzzle came from elsewhere (then it has none). */
+const levelLabel = (game: { difficulty: string; givens?: string; own?: boolean }) => (game.givens || game.own ? "Own puzzle" : titleCase(game.difficulty));
 /** The Dancing Links page with the board as it is filled in now: the givens and the digits that are right. */
 const solverLink = (round: Round) => {
   const digits = (keep: (cell: number) => boolean) => Array.from({ length: round.cells }, (_, c) => (keep(c) ? round.value(c) : 0)).join("");
@@ -938,7 +940,7 @@ export class SudokuGame extends PageElement {
     const filled = withDigits ? round.values().map((v, cell) => (round.isGiven(cell) ? 0 : v)) : undefined;
     const url = new URL("/sudoku", window.location.origin);
     url.search = puzzleQuery(spec, filled);
-    return this.shareLink(url.toString(), `Sudoku puzzle: ${sizeLabel(spec.size)} ${titleCase(spec.difficulty)}`, withDigits ? "filled" : "puzzle");
+    return this.shareLink(url.toString(), `Sudoku puzzle: ${sizeLabel(spec.size)} ${levelLabel(spec)}`, withDigits ? "filled" : "puzzle");
   }
 
   private sharePuzzleBlock(round: Round) {
@@ -1272,7 +1274,7 @@ export class SudokuGame extends PageElement {
         <div class="flex-grow-1 min-w-0">
           <div class="fw-semibold text-truncate">${game.host}'s game <small class="text-muted">${game.code}</small></div>
           <div class="small text-muted">
-            ${sizeLabel(game.size)} · ${game.turns ? "In turns" : seriesLabel(game.seriesTotal)} · ${START_LABEL[game.start as StartMode]} · ${titleCase(game.difficulty)} · ${RULE_LABEL[game.mode as RuleMode]}
+            ${sizeLabel(game.size)} · ${game.turns ? "In turns" : seriesLabel(game.seriesTotal)} · ${START_LABEL[game.start as StartMode]} · ${levelLabel(game)} · ${RULE_LABEL[game.mode as RuleMode]}
             · ${game.players} ${game.players === 1 ? "player" : "players"} · ${state}
           </div>
         </div>
@@ -1352,7 +1354,7 @@ export class SudokuGame extends PageElement {
           </div>` : nothing}
         ${this.linked ? html`
           <div class="alert alert-primary d-flex align-items-center gap-2 flex-wrap" id="sudokuLinked">
-            <span class="flex-grow-1"><i class="bi bi-grid-3x3"></i> A <strong>${sizeLabel(this.linked.spec.size)} ${titleCase(this.linked.spec.difficulty)}</strong> puzzle was shared with you${this.linked.filled ? ", with digits filled in" : ""}. ${named ? "" : "Enter your name to open it."}</span>
+            <span class="flex-grow-1"><i class="bi bi-grid-3x3"></i> A <strong>${sizeLabel(this.linked.spec.size)}${this.linked.spec.givens ? "" : ` ${titleCase(this.linked.spec.difficulty)}`}</strong> puzzle was shared with you${this.linked.filled ? ", with digits filled in" : ""}. ${named ? "" : "Enter your name to open it."}</span>
             <button class="btn btn-primary" id="sudokuLinkedOpen" ?disabled=${!named} @click=${() => this.startLinked()}>Open puzzle</button>
           </div>` : nothing}
         ${this.invited || this.invitedSet ? html`
@@ -1562,7 +1564,7 @@ export class SudokuGame extends PageElement {
             <button class="btn btn-sm btn-outline-secondary" aria-label="Close" @click=${() => this.menu?.close()}><i class="bi bi-x-lg"></i></button>
           </div>
           <p class="small text-muted mb-2" id="sudokuSummary">
-            ${sizeLabel(spec.size)} · ${spec.turns ? "In turns" : seriesLabel(spec.seriesTotal)}${series ? ` (puzzle ${spec.seriesIndex})` : ""} · ${START_LABEL[spec.start]} · ${titleCase(spec.difficulty)} · ${RULE_LABEL[spec.mode]}
+            ${sizeLabel(spec.size)} · ${spec.turns ? "In turns" : seriesLabel(spec.seriesTotal)}${series ? ` (puzzle ${spec.seriesIndex})` : ""} · ${START_LABEL[spec.start]} · ${levelLabel(spec)} · ${RULE_LABEL[spec.mode]}
           </p>
 
           <h3 class="h6">${series ? "Series scores" : "Scores"}</h3>
@@ -1638,7 +1640,7 @@ export class SudokuGame extends PageElement {
       <main class="sdk-wait" id="sudokuWait">
         <h2 class="h4 mb-2">${counting ? "Get set!" : "Waiting for players"}</h2>
         <div class="sdk-chips">
-          <span>${sizeLabel(spec.size)}</span><span>${spec.turns ? "In turns" : seriesLabel(spec.seriesTotal)}</span><span>${titleCase(spec.difficulty)}</span><span>${RULE_LABEL[spec.mode]}</span>
+          <span>${sizeLabel(spec.size)}</span><span>${spec.turns ? "In turns" : seriesLabel(spec.seriesTotal)}</span><span>${levelLabel(spec)}</span><span>${RULE_LABEL[spec.mode]}</span>
         </div>
         ${counting
           ? html`<div class="sdk-count" id="sudokuCountdown" role="timer" aria-live="polite">${this.secondsLeft}</div><p class="text-muted mb-2">The game starts for everybody now.</p>`
@@ -2012,9 +2014,9 @@ export class SudokuGame extends PageElement {
     const racers = racing.reduce((n, r) => n + r.players.length, 0);
     let info: string, action: string;
     if (g.empty || (!spec && !g.round)) [info, action] = g.empty ? ["Nobody has a puzzle here yet. Set one up for the room.", "Set up a game"] : ["Looking for the players of this room…", "Play together"];
-    else if (status === "waiting" || status === "countdown") [info, action] = [`A game is about to start: ${sizeLabel(spec!.size)}, ${titleCase(spec!.difficulty)}.`, "Join the game"];
+    else if (status === "waiting" || status === "countdown") [info, action] = [`A game is about to start: ${sizeLabel(spec!.size)}, ${levelLabel(spec!)}.`, "Join the game"];
     else if (status === "finished") [info, action] = ["The last puzzle is solved.", "See the result"];
-    else [info, action] = [`A puzzle is in progress: ${sizeLabel(spec!.size)}, ${titleCase(spec!.difficulty)}${spec!.seriesTotal > 1 ? `, puzzle ${spec!.seriesIndex} of ${spec!.seriesTotal}` : ""}.`, "Join the puzzle"];
+    else [info, action] = [`A puzzle is in progress: ${sizeLabel(spec!.size)}, ${levelLabel(spec!)}${spec!.seriesTotal > 1 ? `, puzzle ${spec!.seriesIndex} of ${spec!.seriesTotal}` : ""}.`, "Join the puzzle"];
     return html`
       <main class="sdk-home" id="sudokuRoomHome">
         <div class="card"><div class="card-body">

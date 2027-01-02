@@ -44,6 +44,11 @@ export interface RoundSpec extends Setup {
   seriesSeed: number;
   /** A game of turns: who takes the first turn, as a place in the join order (taken modulo the players present). */
   first?: number;
+  /**
+   * A puzzle that somebody typed in or took from elsewhere: its givens, one digit per cell. The seed then
+   * only tells it apart from other puzzles, and `difficulty` means nothing.
+   */
+  givens?: string;
 }
 
 /** The seed of the k-th puzzle (1-based) of a series: every client derives the same one. */
@@ -75,7 +80,7 @@ export function newGameSpec(spec: RoundSpec, setup: Setup, seed: number): RoundS
 export const firstN = (spec: RoundSpec): number => spec.n - (spec.seriesIndex - 1);
 
 export function roundFromSpec(spec: RoundSpec): Round {
-  return new Round(spec.n, spec.seed, spec.difficulty, spec.mode, spec.size);
+  return new Round(spec.n, spec.seed, spec.difficulty, spec.mode, spec.size, spec.givens);
 }
 
 // --- Phases of a game that starts together ----------------------------------------
