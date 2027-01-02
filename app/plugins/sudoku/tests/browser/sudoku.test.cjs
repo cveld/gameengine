@@ -163,6 +163,31 @@ test("sudoku: a link with the givens of a puzzle from elsewhere opens it, also f
   for (const p of [a, b]) await p.context().close();
 });
 
+test("sudoku: past solves lists a solved puzzle with its time, and plays it again", { skip }, async () => {
+  const a = await page({ viewport: { width: 390, height: 800 } });
+  await a.goto(`${site.origin}/sudoku?puzzle=9-easy-abc`);
+  await a.fill("#sudokuName", "Ann");
+  await a.click("#sudokuLinkedOpen");
+  await a.waitForSelector(".sdk-board");
+  const board = () => a.evaluate(() => document.querySelector("sudoku-game").sudoku.round.values().join(""));
+  const givens = await board();
+  await a.evaluate(() => {
+    const game = document.querySelector("sudoku-game").sudoku;
+    game.round.puzzle.solution.forEach((digit, cell) => game.round.isGiven(cell) || game.fill(cell, digit));
+  });
+  await a.goto(`${site.origin}/sudoku?room=PAST`);
+  await a.click("#sudokuHomePast");
+  assert.equal(await a.locator("[data-past]").count(), 1);
+  assert.match(await a.textContent(".sdk-past-best"), /^\d+:\d\d$/);
+  await a.click("#sudokuHistoryBack");
+  await a.click("#sudokuHomePast");
+  await a.click(".sdk-replay");
+  await a.waitForSelector(".sdk-board");
+  assert.equal(await board(), givens, "empty again");
+  await a.goBack();
+  await a.context().close();
+});
+
 test("sudoku: the room clock stands still while the app is out of sight or closed", { skip }, async () => {
   const a = await page({ viewport: { width: 1100, height: 900 } });
   await a.goto(`${site.origin}/sudoku?room=IDLE`);

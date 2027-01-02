@@ -8,6 +8,7 @@ import { cornerSlot, DIFFICULTIES, RULE_MODES, SIZES, type Difficulty, type Roun
 import { SERIES_LENGTHS, START_MODES, type SeriesLength, type Setup, type StartMode } from "./sudoku.series";
 import { clearRace, clearSession, forgetRoom, loadRace, loadRooms, loadSession, rememberRoom, saveRace, saveSession, type KnownRoom, type MarkRecord, type SavedMarks, type SavedSession } from "./sudoku.session";
 import { formatTime, nextPuzzle, parsePuzzleId, parseSetId, puzzleId, puzzleSet, setId, RACE_PENALTY_MS, raceScore, SET_SIZES, type Board, type PuzzleRef, type SetRef, type SetSummary } from "./sudoku.race";
+import { loadHistory, recordPlay, withRaceBests, type PastPuzzle } from "./sudoku.history";
 import { parsePuzzleLink, puzzleQuery, type PuzzleLink } from "./sudoku.link";
 import type { RaceStatus, SudokuPlayer } from "./sudoku.wire";
 import { RaceService } from "./sudoku.raceservice";
@@ -23,8 +24,8 @@ export const PAINT = ["#e53945", "#f39a34", "#ffd167", "#a1ff73", "#06d7a0", "#4
 const FEEDBACK_MS = 700;
 const HINTS_KEY = "sudokuHints";
 
-/** The screens, each one a history entry: the lobby, the start page of a room, the shared board, the overview of race puzzles and a race puzzle. */
-type View = "lobby" | "home" | "board" | "overview" | "puzzle";
+/** The screens, each one a history entry: the lobby, the start page of a room, the shared board, the overview of race puzzles, a race puzzle and the past solves. */
+type View = "lobby" | "home" | "board" | "overview" | "puzzle" | "history";
 type InputMode = "digit" | "corner" | "centre" | "colour";
 const MODES: InputMode[] = ["digit", "corner", "centre", "colour"];
 const MODE_LABEL: Record<InputMode, string> = { digit: "Digit", corner: "Corner notes", centre: "Centre notes", colour: "Colour" };
@@ -179,6 +180,10 @@ export class SudokuGame extends PageElement {
   /** The link to a puzzle was just copied. */
   /** Which link was just copied: a race, or the puzzle of the room without or with the digits filled in. */
   @state() private copied?: "race" | "puzzle" | "filled";
+  /** The past solves are on the screen (over the lobby or the room). */
+  @state() private past = false;
+  /** Rounds whose solve is in the history; for a race, which game each round is. */
+  private solveIds = new WeakMap<Round, string>();
   /** A link to a puzzle that waits for a name. */
   @state() private linked?: PuzzleLink;
   private raceSharedTimer?: number;
@@ -245,6 +250,8 @@ export class SudokuGame extends PageElement {
     this.track(() => this.lobby.stop());
     this.watch(signalr().state);
     this.track(this.roomGame.version.subscribe(() => this.save()));
+    this.track(this.roomGame.version.subscribe(() => this.remember(this.roomGame)));
+    this.track(this.raceGame.version.subscribe(() => this.remember(this.raceGame)));
     // Somebody of the room finished a race puzzle: the server's list follows (a moment later, it has to know it first).
     let finished = "";
     this.track(this.roomGame.version.subscribe(() => {
@@ -415,6 +422,7 @@ export class SudokuGame extends PageElement {
   // --- Browser history -------------------------------------------------------------
 
   private onWhichScreen(): View {
+    if (this.past) return "history";
     if (this.racing) return this.onOverview ? "overview" : "puzzle";
     if (!this.joined) return "lobby";
     return this.roomHome ? "home" : "board";
@@ -460,6 +468,8 @@ export class SudokuGame extends PageElement {
     this.menu?.close();
     this.playersDialog?.close();
     this.selection = [];
+    this.past = view === "history";
+    if (this.past) return;
     if (view === "overview" || view === "puzzle") {
       if (!this.name.trim()) return;
       this.openRace(view === "overview" || !this.raceGame.puzzle);
@@ -737,7 +747,7 @@ export class SudokuGame extends PageElement {
   }
 
   private onKeyDown = (event: KeyboardEvent) => {
-    if (!this.joined || this.menuOpen || this.playersOpen || event.metaKey && !event.ctrlKey) return;
+    if (!this.joined || this.past || this.menuOpen || this.playersOpen || event.metaKey && !event.ctrlKey) return;
     const target = event.target as HTMLElement | null;
     if (target && /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return;
     const size = this.sudoku.round?.size ?? 9;
@@ -1421,6 +1431,8 @@ export class SudokuGame extends PageElement {
           </div>
         </div>
 
+        <button type="button" class="btn btn-outline-secondary w-100 mt-3" id="sudokuPast" @click=${() => this.openHistory()}><i class="bi bi-clock-history"></i> Past solves</button>
+
         <a class="btn btn-link w-100 mt-2" id="sudokuDancing" href="/sudoku/dancing-links"><i class="bi bi-diagram-3"></i> Watch a computer solve one with Dancing Links</a>
       </div>`;
   }
@@ -1947,6 +1959,97 @@ export class SudokuGame extends PageElement {
       </dialog>`;
   }
 
+  // --- Past solves --------------------------------------------------------------
+
+  /** Writes the puzzle on a board into the history once we play it, and its time once it is solved. */
+  private remember(game: SudokuService) {
+    const round = game.round, race = game === this.raceGame;
+    const spec = race ? undefined : this.roomGame.spec;
+    if (!round || (race ? !this.raceGame.puzzle : !spec)) return;
+    const me = game.clientId, snapshot = round.snapshot();
+    const mine = snapshot.claims.some(c => c[1] === me) || snapshot.mistakes.some(m => m[0] === me);
+    if (!mine) return;
+    const query = race ? `race=${puzzleId(this.raceGame.puzzle!)}` : puzzleQuery(spec!);
+    let solve;
+    if (race ? this.raceGame.result : round.isComplete()) {
+      let id = this.solveIds.get(round);
+      if (!id) this.solveIds.set(round, (id = race ? `race:${Date.now()}` : `${this.roomCode}:${round.key}`));
+      const result = race ? this.raceGame.result! : undefined;
+      solve = {
+        id, at: Date.now(),
+        ms: result ? raceScore(result) : Math.round(this.roomGame.playedMs()),
+        mistakes: result ? result.mistakes : snapshot.mistakes.find(m => m[0] === me)?.[1] ?? 0,
+        players: new Set(snapshot.claims.map(c => c[1]).filter(by => by !== SHARED_BY)).size
+      };
+    }
+    recordPlay(query, solve);
+  }
+
+  private openHistory() {
+    this.selection = [];
+    this.past = true;
+  }
+
+  private closeHistory() {
+    history.back();
+  }
+
+  /** Plays a puzzle of the history again: a race as a race, any other in a new room of one's own. */
+  private replay(query: string) {
+    if (!this.name.trim()) return;
+    this.past = false;
+    const params = new URLSearchParams(query);
+    const ref = parsePuzzleId(params.get("race"));
+    if (ref) {
+      this.openRace(false);
+      this.playPuzzle(ref);
+      return;
+    }
+    this.linked = parsePuzzleLink(params);
+    this.startLinked();
+  }
+
+  private pastTitle(query: string): string {
+    const params = new URLSearchParams(query);
+    const ref = parsePuzzleId(params.get("race"));
+    if (ref) return `${this.puzzleLabel(ref)} · race`;
+    const spec = parsePuzzleLink(params)!.spec;
+    return `${sizeLabel(spec.size)} ${levelLabel(spec)}`;
+  }
+
+  private pastRow(p: PastPuzzle) {
+    const named = !!this.name.trim();
+    const date = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    const best = p.solves.reduce<number | undefined>((b, s) => (b === undefined ? s.ms : Math.min(b, s.ms)), undefined);
+    return html`
+      <li class="list-group-item" data-past=${p.query}>
+        <div class="d-flex align-items-center gap-2">
+          <div class="flex-grow-1">
+            <strong>${this.pastTitle(p.query)}</strong>
+            <div class="small text-muted">${p.at ? date(p.at) : "Earlier"} · ${best === undefined ? "not solved" : html`best <b class="sdk-past-best">${formatTime(best)}</b>`}</div>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary sdk-replay" ?disabled=${!named} @click=${() => this.replay(p.query)}><i class="bi bi-arrow-repeat"></i> Play again</button>
+        </div>
+        ${p.solves.length ? html`<ul class="small text-muted mb-0 mt-1 ps-3 sdk-solves">
+          ${p.solves.map(s => html`<li>${formatTime(s.ms)}${s.at ? ` · ${date(s.at)}` : ""}${s.mistakes ? ` · ${s.mistakes} ${s.mistakes === 1 ? "mistake" : "mistakes"}` : ""}${s.players ? ` · ${s.players} players` : ""}</li>`)}
+        </ul>` : nothing}
+      </li>`;
+  }
+
+  private historyView() {
+    const rows = withRaceBests(loadHistory(), loadBests());
+    return html`
+      <div class="container py-4 sdk-lobby" id="sudokuHistory">
+        <div class="d-flex justify-content-between align-items-center mb-3 gap-2">
+          <h1 class="mb-0">Past solves</h1>
+          <button type="button" class="btn btn-outline-secondary btn-sm" id="sudokuHistoryBack" @click=${() => this.closeHistory()}>Back</button>
+        </div>
+        <p class="small text-muted">The puzzles you played in this browser. <em>Play again</em> starts one empty: a race against the clock, any other in a new room.</p>
+        ${this.name.trim() ? nothing : html`<p class="form-text">Set your name first to play one.</p>`}
+        ${rows.length ? html`<ul class="list-group">${rows.map(p => this.pastRow(p))}</ul>` : html`<p class="text-muted" id="sudokuHistoryEmpty">Nothing yet: a puzzle shows up here once you have filled in a digit.</p>`}
+      </div>`;
+  }
+
   /** The choice of puzzles: a set (grid and difficulty) of numbered puzzles with the best times. */
   private racePicker() {
     if (this.boardOf) return this.boardCard(this.boardOf.ref, this.boardOf.board, this.boardOf.failed);
@@ -2043,6 +2146,7 @@ export class SudokuGame extends PageElement {
           ${running ? html`<button class="btn btn-primary w-100 mb-2" id="sudokuHomeContinue" @click=${() => this.openRace(false)}><i class="bi bi-play-fill"></i> Continue ${this.puzzleLabel(running)} · ${formatTime(this.raceGame.elapsedMs())}</button>` : nothing}
           <button class="btn ${running ? "btn-outline-primary" : "btn-primary"} w-100" id="sudokuHomeRace" @click=${() => this.openRace(true)}>Race overview</button>
         </div></div>
+        <button class="btn btn-outline-secondary w-100 mb-2" id="sudokuHomePast" @click=${() => this.openHistory()}><i class="bi bi-clock-history"></i> Past solves</button>
         <div class="d-flex gap-2">
           <button class="btn btn-outline-secondary flex-grow-1" id="sudokuHomeInvite" @click=${() => this.copyInvite()}><i class="bi ${this.inviteCopied ? "bi-check2" : "bi-link-45deg"}"></i> ${this.inviteCopied ? "Link copied" : "Copy invite link"}</button>
           <button class="btn btn-outline-secondary flex-grow-1" id="sudokuHomeLeave" @click=${() => this.exitRoom()}><i class="bi bi-box-arrow-left"></i> Leave room</button>
@@ -2051,6 +2155,7 @@ export class SudokuGame extends PageElement {
   }
 
   render() {
+    if (this.past) return this.historyView();
     if (!this.joined && !this.racing) return this.lobbyView();
     const racing = this.racing;
     const home = this.joined && !racing && this.roomHome;

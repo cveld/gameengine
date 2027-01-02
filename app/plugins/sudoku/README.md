@@ -175,6 +175,14 @@ solved. That cell then earns nobody points any more, also when it is filled in a
 client keeps: an entry made after more take-backs wins). Erase clears notes in the selection first and only
 takes digits out when there are none. Not in a game of turns: a turn taken stays taken.
 
+### Past solves
+
+**Past solves** (lobby and room start page, `#sudokuPast` / `#sudokuHomePast`) lists the puzzles this browser
+played, the last one first, with every time scored on them (`sudoku.history.ts`, `localStorage`, at most 200
+puzzles). A puzzle gets in once you filled a digit (or made a mistake), its time once it is solved: the room
+clock on the shared board, the race time with penalties in a race. *Play again* starts it empty: a race as a
+race, any other in a new room. Best race times from before the list existed show up without a date.
+
 ### Controls (modeled on SudokuPad)
 
 One fixed screen, no page scroll, on phones and desktops (`100dvh`, the board
