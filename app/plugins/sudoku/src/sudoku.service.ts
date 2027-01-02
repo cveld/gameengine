@@ -459,13 +459,15 @@ export class SudokuService {
   }
 
   /**
-   * Tries `digit` in `cell` (0 erases a wrong digit in free mode). Returns the
+   * Tries `digit` in `cell` (0 erases a wrong digit in free mode, or takes back one's own right digit). Returns the
    * outcome, or undefined when nothing could be done (locked cell, nothing to erase, not playing).
    */
   fill(cell: number, digit: number): FillResult | undefined {
     const round = this.round;
-    if (!round || this.phase !== "playing" || round.isLocked(cell)) return undefined;
-    if (digit === 0 && (round.mode !== "free" || round.value(cell) === 0)) return undefined;
+    if (!round || this.phase !== "playing") return undefined;
+    const takesBack = digit === 0 && round.canTakeBack(cell, this.clientId);
+    if (round.isLocked(cell) && !takesBack) return undefined;
+    if (digit === 0 && !takesBack && (round.mode !== "free" || round.value(cell) === 0)) return undefined;
     let turn: Turn | undefined;
     const opening = this.opening;
     if (opening) {
@@ -482,7 +484,7 @@ export class SudokuService {
     const ts = Date.now();
     const result = round.applyFill(cell, digit, this.clientId, ts, turn);
     if (result === "ignored") return undefined;
-    this.send(SudokuOps.fill, { n: round.n, seed: round.seed, clientId: this.clientId, cell, digit, ts, ...turn } satisfies FillPayload);
+    this.send(SudokuOps.fill, { n: round.n, seed: round.seed, clientId: this.clientId, cell, digit, ts, ...turn, gen: round.takenBack(cell) } satisfies FillPayload);
     if (opening) this.playStart = this.clockNow();
     this.feedback.emit({ cell, ok: result !== "wrong", mine: true });
     this.changed();
@@ -649,7 +651,7 @@ export class SudokuService {
     if (next && this.round.isComplete() && id.n === next.n && id.seed === next.seed) this.advance();
     if (!this.round || id.n !== this.round.n || id.seed !== this.round.seed) return;
     const opening = this.opening;
-    const result = this.round.applyFill(payload.cell, payload.digit, payload.clientId, payload.ts, cleanTurn(payload.ms, payload.seq));
+    const result = this.round.applyFill(payload.cell, payload.digit, payload.clientId, payload.ts, cleanTurn(payload.ms, payload.seq), payload.gen ?? 0);
     if (result === "ignored") return;
     if (opening && !this.opening) this.playStart = this.clockNow();
     this.feedback.emit({ cell: payload.cell, ok: result !== "wrong", mine: false });

@@ -255,12 +255,16 @@ export interface Entry {
   digit: number;
   /** In a game of turns: how long this turn took, and its number (1 for the first turn of the puzzle). */
   turn?: Turn;
+  /** How often a right digit was taken out of this cell before this entry. Such a cell earns no points any more. */
+  gen?: number;
 }
 
 export interface Turn {
   ms: number;
   seq: number;
 }
+
+const cleanGen = (gen: unknown): number => (Number.isInteger(gen) && (gen as number) > 0 && (gen as number) <= 1000 ? (gen as number) : 0);
 
 /** A player's turns on one puzzle: the time they took, and that time with the penalty for wrong digits added. */
 export interface TurnTotal {
@@ -289,8 +293,8 @@ export function rankTurns(totals: readonly TurnTotal[]): (TurnTotal & { ranked: 
     .sort((a, b) => Number(b.ranked) - Number(a.ranked) || a.total - b.total);
 }
 
-/** [cell, by, ts, digit, turn ms, turn number]; `digit` is missing in older messages and then means the solution digit. */
-export type EntryRecord = [cell: number, by: string, ts: number, digit?: number, ms?: number, seq?: number];
+/** [cell, by, ts, digit, turn ms, turn number, gen]; `digit` is missing in older messages and then means the solution digit. */
+export type EntryRecord = [cell: number, by: string, ts: number, digit?: number, ms?: number, seq?: number, gen?: number];
 export type MistakeEntry = [by: string, count: number];
 
 export interface Snapshot {
@@ -312,11 +316,14 @@ export interface Score {
  * locked; the outcome is derived from the solution, so clients agree without a
  * server. Each cell holds at most one entry and all clients keep the same one,
  * whatever order the messages arrive in, by one total order per cell:
+ *  0. an entry made after more take-backs (`gen`) beats one made after fewer;
  *  1. a correct digit beats everything else and locks the cell;
  *  2. among correct digits the earliest wins (ties: the lower client id);
  *  3. among other entries (wrong digits, erasures) the latest wins (same tie-break).
  * In "check" mode only correct digits are ever accepted; wrong ones count as
  * mistakes instead. In "free" mode wrong digits are placed like any other.
+ * Whoever put a correct digit in a cell may take it back (not in a game of turns,
+ * nor once the puzzle is solved); the cell then earns nobody points any more.
  */
 /** Who "filled in" the digits that came along with a shared link: nobody who is playing, so they score no points. */
 export const SHARED_BY = "shared";
@@ -363,6 +370,17 @@ export class Round {
     return this.isGiven(cell) || this.isCorrect(cell);
   }
 
+  /** May `by` take the right digit out of `cell` again? Only their own, while the puzzle is unsolved, and not a turn. */
+  canTakeBack(cell: number, by: string): boolean {
+    const entry = this.entries.get(cell);
+    return !!entry && !entry.turn && entry.by === by && entry.digit === this.puzzle.solution[cell] && !this.isComplete();
+  }
+
+  /** How often a right digit was taken out of `cell`. */
+  takenBack(cell: number): number {
+    return this.entries.get(cell)?.gen ?? 0;
+  }
+
   /** The cell shows the right digit (givens included). */
   isCorrect(cell: number): boolean {
     return this.value(cell) === this.puzzle.solution[cell];
@@ -402,22 +420,38 @@ export class Round {
     return this.correctCount() === this.cells;
   }
 
-  /** Applies a player's attempt; digit 0 erases (free mode). Out-of-range input and locked cells are ignored. */
-  applyFill(cell: number, digit: number, by: string, ts: number, turn?: Turn): FillResult {
+  /**
+   * Applies a player's attempt; digit 0 erases a wrong digit (free mode) or takes back a right one of one's
+   * own. Out-of-range input and locked cells are ignored. `sent`: the `gen` of another player's fill.
+   */
+  applyFill(cell: number, digit: number, by: string, ts: number, turn?: Turn, sent?: number): FillResult {
     if (!Number.isInteger(cell) || cell < 0 || cell >= this.cells) return "ignored";
     if (!Number.isInteger(digit) || digit < 0 || digit > this.size || typeof by !== "string" || !Number.isInteger(ts)) return "ignored";
-    if (this.isGiven(cell) || (digit === 0 && this.mode !== "free")) return "ignored";
+    if (this.isGiven(cell)) return "ignored";
+    const had = this.entries.get(cell), before = had?.gen ?? 0;
+    const right = !!had && had.digit === this.puzzle.solution[cell];
+    let gen = sent === undefined ? before : cleanGen(sent);
+    if (digit === 0) {
+      const takesBack = sent === undefined ? right : gen > before;
+      if (takesBack) {
+        if (sent === undefined && !this.canTakeBack(cell, by)) return "ignored";
+        // Of another player only their own digit, and never a turn.
+        if (right && (had!.by !== by || had!.turn)) return "ignored";
+        if (sent === undefined) gen = before + 1;
+      } else if (this.mode !== "free") return "ignored";
+    }
     const correct = digit === this.puzzle.solution[cell];
-    if (this.mode === "check" && !correct) {
+    if (this.mode === "check" && !correct && digit !== 0) {
       this.mistakes.set(by, (this.mistakes.get(by) ?? 0) + 1);
       return "wrong";
     }
-    this.place(cell, { by, ts, digit, ...(turn ? { turn } : {}) });
+    this.place(cell, { by, ts, digit, ...(turn ? { turn } : {}), ...(gen ? { gen } : {}) });
     return digit === 0 ? "erased" : correct ? "correct" : "wrong";
   }
 
   /** Does entry `a` take the cell instead of `b`? A strict total order, see the class comment. */
   private precedes(cell: number, a: Entry, b: Entry): boolean {
+    if ((a.gen ?? 0) !== (b.gen ?? 0)) return (a.gen ?? 0) > (b.gen ?? 0);
     const solution = this.puzzle.solution[cell];
     const aCorrect = a.digit === solution, bCorrect = b.digit === solution;
     if (aCorrect !== bCorrect) return aCorrect;
@@ -432,20 +466,21 @@ export class Round {
 
   snapshot(): Snapshot {
     return {
-      claims: [...this.entries].map(([cell, e]): EntryRecord => (e.turn ? [cell, e.by, e.ts, e.digit, e.turn.ms, e.turn.seq] : [cell, e.by, e.ts, e.digit])),
+      claims: [...this.entries].map(([cell, e]): EntryRecord => (e.gen ? [cell, e.by, e.ts, e.digit, e.turn?.ms, e.turn?.seq, e.gen] : e.turn ? [cell, e.by, e.ts, e.digit, e.turn.ms, e.turn.seq] : [cell, e.by, e.ts, e.digit])),
       mistakes: [...this.mistakes]
     };
   }
 
   /** Merges what another player knows. Garbage is skipped. */
   merge(snapshot: Snapshot): void {
-    for (const [cell, by, ts, digit = this.puzzle.solution[cell], ms, seq] of snapshot.claims) {
+    for (const [cell, by, ts, digit = this.puzzle.solution[cell], ms, seq, sent] of snapshot.claims) {
       if (!Number.isInteger(cell) || cell < 0 || cell >= this.cells || this.isGiven(cell)) continue;
       if (typeof by !== "string" || by.length > 64 || !Number.isInteger(ts) || !Number.isInteger(digit) || digit < 0 || digit > this.size) continue;
-      // Wrong digits and erasures only exist in free mode.
-      if (this.mode === "check" && digit !== this.puzzle.solution[cell]) continue;
+      const gen = cleanGen(sent);
+      // Wrong digits only exist in free mode; so do erasures, apart from right digits taken back.
+      if (this.mode === "check" && digit !== this.puzzle.solution[cell] && !(digit === 0 && gen)) continue;
       const turn = cleanTurn(ms, seq);
-      this.place(cell, { by, ts, digit, ...(turn ? { turn } : {}) });
+      this.place(cell, { by, ts, digit, ...(turn ? { turn } : {}), ...(gen ? { gen } : {}) });
     }
     for (const [by, count] of snapshot.mistakes) {
       if (typeof by === "string" && Number.isInteger(count) && count > (this.mistakes.get(by) ?? 0)) this.mistakes.set(by, count);
@@ -485,7 +520,7 @@ export class Round {
     return [...byPlayer.values()];
   }
 
-  /** Points: +10 per cell that shows the right digit (for the player who put it there), -5 per mistake in check mode. */
+  /** Points: +10 per cell that shows the right digit (for the player who put it there; none once it was taken back), -5 per mistake in check mode. */
   scores(): Score[] {
     const byPlayer = new Map<string, Score>();
     const entry = (clientId: string) => {
@@ -493,7 +528,7 @@ export class Round {
       if (!s) byPlayer.set(clientId, (s = { clientId, correct: 0, mistakes: 0, points: 0 }));
       return s;
     };
-    for (const [cell, e] of this.entries) if (e.by !== SHARED_BY && e.digit && e.digit === this.puzzle.solution[cell]) entry(e.by).correct++;
+    for (const [cell, e] of this.entries) if (e.by !== SHARED_BY && !e.gen && e.digit && e.digit === this.puzzle.solution[cell]) entry(e.by).correct++;
     for (const [by, count] of this.mistakes) entry(by).mistakes = count;
     for (const s of byPlayer.values()) s.points = Math.max(0, s.correct * POINTS_CORRECT - s.mistakes * POINTS_MISTAKE);
     return [...byPlayer.values()];

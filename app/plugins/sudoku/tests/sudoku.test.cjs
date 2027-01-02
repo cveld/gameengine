@@ -125,7 +125,7 @@ test("newer rounds supersede older ones; equal counters tie-break on the seed", 
 const firstEmpty = round => round.puzzle.givens.findIndex(d => d === 0);
 const wrongDigit = (round, cell) => (round.puzzle.solution[cell] % 9) + 1;
 
-test("free entry: wrong digits stay on the board, correct ones lock the cell", () => {
+test("free entry: wrong digits stay on the board, correct ones lock the cell for others", () => {
   const round = new Round(1, 5, "easy", "free");
   const cell = firstEmpty(round), right = round.puzzle.solution[cell], wrong = wrongDigit(round, cell);
   assert.equal(round.applyFill(cell, wrong, "ann", 10), "wrong");
@@ -145,8 +145,8 @@ test("free entry: wrong digits stay on the board, correct ones lock the cell", (
   assert.equal(round.value(cell), right);
   assert.equal(round.isLocked(cell), true);
   assert.equal(round.applyFill(cell, wrong, "bob", 200), "wrong");
-  assert.equal(round.applyFill(cell, 0, "bob", 300), "erased");
-  assert.equal(round.value(cell), right, "a locked cell cannot be overwritten or erased");
+  assert.equal(round.applyFill(cell, 0, "bob", 300), "ignored");
+  assert.equal(round.value(cell), right, "nobody else can overwrite or erase a right digit");
   assert.deepEqual(round.scores(), [{ clientId: "ann", correct: 1, mistakes: 0, points: POINTS_CORRECT }], "no penalty in free entry");
 });
 
@@ -294,4 +294,41 @@ test("a 6x6 round accepts digits 1-6 in 36 cells and completes when all are righ
   small.merge({ claims: [[40, "x", 1, 3], [cell, "x", 1, 9]], mistakes: [] });
   assert.equal(small.filledCount(), small.puzzle.givens.filter(Boolean).length);
   assert.equal(cornerSlot(5, 6).side, "right");
+});
+
+test("a right digit can be taken back by whoever put it there, and the cell earns no more points", () => {
+  for (const mode of ["check", "free"]) {
+    const a = new Round(1, 5, "easy", mode), b = new Round(1, 5, "easy", mode);
+    const cell = a.puzzle.givens.indexOf(0), digit = a.puzzle.solution[cell];
+    a.applyFill(cell, digit, "ann", 10);
+    b.applyFill(cell, digit, "ann", 10, undefined, 0);
+    assert.equal(a.applyFill(cell, 0, "bob", 11), "ignored", "not somebody else's");
+    assert.equal(b.applyFill(cell, 0, "bob", 11, undefined, 1), "ignored");
+    assert.equal(a.applyFill(cell, 0, "ann", 12), "erased");
+    assert.deepEqual([a.value(cell), a.takenBack(cell)], [0, 1]);
+    assert.equal(b.applyFill(cell, 0, "ann", 12, undefined, 1), "erased");
+    assert.equal(b.value(cell), 0);
+    // What somebody who was away still knows does not bring it back.
+    const stale = new Round(1, 5, "easy", mode);
+    stale.applyFill(cell, digit, "ann", 10);
+    a.merge(stale.snapshot());
+    assert.equal(a.value(cell), 0);
+    stale.merge(JSON.parse(JSON.stringify(a.snapshot())));
+    assert.equal(stale.value(cell), 0);
+    // Filled in again, by anybody: the digit is there, without points.
+    assert.equal(a.applyFill(cell, digit, "bob", 13), "correct");
+    b.merge(JSON.parse(JSON.stringify(a.snapshot())));
+    assert.equal(b.value(cell), digit);
+    assert.equal(b.scores().reduce((n, s) => n + s.correct, 0), 0);
+  }
+});
+
+test("a turn and the last digit of a solved puzzle cannot be taken back", () => {
+  const round = new Round(1, 5, "easy");
+  const empty = round.puzzle.givens.map((d, c) => (d ? -1 : c)).filter(c => c >= 0);
+  round.applyFill(empty[0], round.puzzle.solution[empty[0]], "ann", 1, { ms: 5, seq: 1 });
+  assert.equal(round.applyFill(empty[0], 0, "ann", 2), "ignored");
+  for (const c of empty.slice(1)) round.applyFill(c, round.puzzle.solution[c], "ann", 3);
+  assert.ok(round.isComplete());
+  assert.equal(round.applyFill(empty[1], 0, "ann", 4), "ignored");
 });

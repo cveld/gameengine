@@ -548,14 +548,21 @@ test("sudoku: hints and undo in a free-entry game, wrong digits stay on the boar
   await p.click("#sudokuHints");
   assert.equal(await p.locator(`[data-cell="${clash.cell}"] .sdk-corner.bad`).count(), 0, "hints off: no flag");
 
-  // The right digit locks the cell: it can be neither erased nor undone.
+  // The right digit can be taken back with erase and undo; the cell then earns no points any more.
   await p.click(".sdk-mode[data-mode='digit']");
   await pick(p, cell);
   await p.click(`.sdk-key[data-digit='${right}']`);
   await p.waitForSelector(`[data-cell="${cell}"].claimed`);
+  const points = () => p.evaluate(() => { const g = document.querySelector("sudoku-game"); return g.sudoku.round.scores().reduce((n, s) => n + s.correct, 0); });
+  assert.equal(await points(), 1);
   await p.click("#sudokuErase");
+  await p.waitForSelector(`[data-cell="${cell}"].empty`);
   await p.click(".sdk-undo");
+  await p.waitForSelector(`[data-cell="${cell}"].claimed`);
   assert.equal((await p.textContent(`[data-cell="${cell}"] .sdk-digit`)).trim(), String(right));
+  assert.equal(await points(), 0);
+  await p.click(".sdk-undo");
+  await p.waitForSelector(`[data-cell="${cell}"].empty`);
   await p.context().close();
 });
 

@@ -167,8 +167,13 @@ Whoever starts a puzzle picks the **rules** (the mode travels with the puzzle):
 
 | Rules | A digit you enter | Points |
 |---|---|---|
-| **Instant check** (default) | A correct digit is yours and locks the cell; a wrong digit is refused at once and never stays on the board. | +10 per correct digit, -5 per mistake |
-| **Free entry** (SudokuPad style) | Any digit is placed and stays until someone changes or erases it; wrong digits are only shown by the hints. A correct digit locks the cell. | +10 per cell that shows the right digit (for the player who put it there), no penalty |
+| **Instant check** (default) | A correct digit is yours and nobody else can change it; a wrong digit is refused at once and never stays on the board. | +10 per correct digit, -5 per mistake |
+| **Free entry** (SudokuPad style) | Any digit is placed and stays until someone changes or erases it; wrong digits are only shown by the hints. Nobody else can change a correct digit. | +10 per cell that shows the right digit (for the player who put it there), no penalty |
+
+**Taking a correct digit back.** Whoever put it there can remove it with undo or erase, until the puzzle is
+solved. That cell then earns nobody points any more, also when it is filled in again (`Entry.gen`, which every
+client keeps: an entry made after more take-backs wins). Erase clears notes in the selection first and only
+takes digits out when there are none. Not in a game of turns: a turn taken stays taken.
 
 ### Controls (modeled on SudokuPad)
 
@@ -201,9 +206,9 @@ hints, menu | 3x3 pad | the four input modes; Multi and erase under the pad.
 - **Corner notes** are kept in digit order and placed alternately left/right,
   row by row from the top down, so they never use the middle column
   (`cornerSlot` in `sudoku.logic.ts`). **Centre notes** are one line, two above five digits.
-- **Undo/redo** of your own actions (notes, colors, and digits in free entry).
-  A digit can only be undone while the cell still shows it and is not locked;
-  actions that no longer apply are skipped. Correct digits are final.
+- **Undo/redo** of your own actions (notes, colors and digits; no digits in a game of turns).
+  A digit can only be undone while the cell still shows it and is yours to change;
+  actions that no longer apply are skipped.
 - **Hints** (optional, only for you, remembered in the browser): mark digits in the
   wrong place (free entry only) and mark notes that clash with a placed digit in
   the row, column or box.

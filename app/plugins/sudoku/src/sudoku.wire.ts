@@ -73,6 +73,8 @@ export interface FillPayload extends RoundId {
   /** A game of turns: how long the turn took and its number. */
   ms?: number;
   seq?: number;
+  /** How often a right digit was taken out of the cell (`Entry.gen`). */
+  gen?: number;
 }
 
 export interface FillFeedback {

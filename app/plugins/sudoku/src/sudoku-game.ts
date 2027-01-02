@@ -593,26 +593,36 @@ export class SudokuGame extends PageElement {
     if (!set.delete(value)) set.add(value);
   }
 
-  /** Puts a digit in a cell; returns the undo action (free entry only: correct digits lock the cell). */
+  /** A right digit that we put there ourselves and may take out again. */
+  private canTakeBack(cell: number): boolean {
+    return !!this.sudoku.round?.canTakeBack(cell, this.sudoku.clientId);
+  }
+
+  /** Puts a digit in a cell (0 takes it out); returns the undo action (none in a game of turns). */
   private placeDigit(cell: number, digit: number): UndoAction | undefined {
     const round = this.sudoku.round;
-    if (!round || round.isLocked(cell)) return undefined;
+    if (!round || (round.isLocked(cell) && !(digit === 0 && this.canTakeBack(cell)))) return undefined;
     const before = round.value(cell);
     if (digit === before) return undefined;
     const key = round.key;
     if (!this.sudoku.fill(cell, digit)) return undefined;
-    if (round.mode !== "free") return undefined;
+    // Refused (instant check), or a turn: nothing to take back.
+    if (round.value(cell) !== digit || this.sudoku.spec?.turns) return undefined;
     return {
       undo: () => this.setDigit(key, cell, digit, before),
       redo: () => this.setDigit(key, cell, before, digit)
     };
   }
 
-  /** Undo/redo of a shared digit: only while the cell still holds what we put there and is not locked. */
+  /** Undo/redo of a shared digit: only while the cell still holds what we put there and is ours to change. */
   private setDigit(roundKey: string, cell: number, expected: number, to: number): boolean {
     const round = this.sudoku.round;
-    if (!round || round.key !== roundKey || round.isLocked(cell) || round.value(cell) !== expected) return false;
-    const done = this.sudoku.fill(cell, to) !== undefined;
+    if (!round || round.key !== roundKey || round.value(cell) !== expected) return false;
+    let done: boolean;
+    if (round.isLocked(cell)) {
+      done = this.canTakeBack(cell) && this.sudoku.fill(cell, 0) !== undefined;
+      if (done && to) this.sudoku.fill(cell, to);
+    } else done = this.sudoku.fill(cell, to) !== undefined;
     this.requestUpdate();
     return done;
   }
@@ -651,8 +661,11 @@ export class SudokuGame extends PageElement {
     const round = this.sudoku.round;
     if (!round || !this.selection.length) return;
     const layers = { digit: ["corner", "centre"], corner: ["corner"], centre: ["centre"], colour: ["colours"] }[this.entryMode] as (keyof Marks)[];
+    // Notes in the selection go first: a right digit is only taken out when there are none to erase.
+    const notes = this.selection.some(c => !round.value(c) && this.copyMarks(c).slice(0, 2).some(l => l.length));
     this.record(this.selection.map(cell => {
       if (this.entryMode === "digit" && round.mode === "free" && round.value(cell) !== 0 && !round.isLocked(cell)) return this.placeDigit(cell, 0);
+      if (this.entryMode === "digit" && !notes && this.canTakeBack(cell)) return this.placeDigit(cell, 0);
       return this.marks.has(cell) ? this.editMarks(cell, m => layers.forEach(l => m[l].clear())) : undefined;
     }));
   }
@@ -1317,8 +1330,8 @@ export class SudokuGame extends PageElement {
                   </div>`}
                 </div>
                 ${this.turns ? nothing : html`<p class="form-text mt-0">${this.ruleMode === "check"
-                  ? "Instant check: a correct digit is yours (+10) and locked; a wrong digit is refused (−5)."
-                  : "Free entry: any digit stays until changed; correct digits lock. +10 per correct digit, no penalty."}</p>`}
+                  ? "Instant check: a correct digit is yours (+10); a wrong digit is refused (−5)."
+                  : "Free entry: any digit stays until changed. +10 per correct digit, no penalty."} You can take back your own correct digit; that cell then earns no more points.</p>`}
     `;
   }
 

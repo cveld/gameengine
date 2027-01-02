@@ -59,7 +59,11 @@ export class RaceService extends SudokuService {
     this.adopt(spec);
     const round = this.round as Round | undefined;
     if (restore && round) {
-      round.merge(restore.snapshot);
+      // The player of a race is whoever is at this screen: after a reload our id is new.
+      round.merge({
+        claims: restore.snapshot.claims.map(([cell, , ...rest]) => [cell, this.clientId, ...rest]),
+        mistakes: restore.snapshot.mistakes.map(([, count]) => [this.clientId, count])
+      });
       this.startedAt = restore.startedAt;
       this.pausedAt = restore.pausedAt !== undefined && restore.pausedAt >= restore.startedAt ? restore.pausedAt : undefined;
     } else {
